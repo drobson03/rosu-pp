@@ -28,6 +28,19 @@ pub fn logistic_exp(exp: f64, max_value: Option<f64>) -> f64 {
     max_value.unwrap_or(1.0) / (1.0 + f64::exp(exp))
 }
 
+pub fn pow(x: f64, exponent: i32) -> f64 {
+    match exponent {
+        0 => 1.0,
+        1 => x,
+        2 => x * x,
+        3 => x * x * x,
+        4 => x * x * x * x,
+        // * This is the largest value used in diffcalc right now.
+        5 => x * x * x * x * x,
+        _ => x.powf(f64::from(exponent)),
+    }
+}
+
 pub fn norm<const N: usize>(p: f64, values: [f64; N]) -> f64 {
     values
         .into_iter()

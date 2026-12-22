@@ -10,12 +10,14 @@ use super::difficulty::{DifficultyValues, skills::OsuSkills};
 /// Suitable to plot the difficulty of a map over time.
 #[derive(Clone, Debug, PartialEq)]
 pub struct OsuStrains {
-    /// Strain peaks of the aim skill.
+    /// Strain values of the aim skill.
     pub aim: Vec<f64>,
-    /// Strain peaks of the aim skill without sliders.
+    /// Strain values of the aim skill without sliders.
     pub aim_no_sliders: Vec<f64>,
-    /// Strain peaks of the speed skill.
+    /// Strain values of the speed skill.
     pub speed: Vec<f64>,
+    /// Strain values of the reading skill.
+    pub reading: Vec<f64>,
     /// Strain peaks of the flashlight skill.
     pub flashlight: Vec<f64>,
 }
@@ -35,15 +37,17 @@ pub fn strains(difficulty: &Difficulty, map: &Beatmap) -> Result<OsuStrains, Con
                 aim,
                 aim_no_sliders,
                 speed,
+                reading,
                 flashlight,
             },
         attrs: _,
     } = DifficultyValues::calculate(difficulty, &map);
 
     Ok(OsuStrains {
-        aim: aim.into_current_strain_peaks(),
-        aim_no_sliders: aim_no_sliders.into_current_strain_peaks(),
-        speed: speed.into_current_strain_peaks(),
-        flashlight: flashlight.into_current_strain_peaks(),
+        aim: aim.into_current_strain_peak_values(),
+        aim_no_sliders: aim_no_sliders.into_current_strain_peak_values(),
+        speed: speed.into_object_difficulties(),
+        reading: reading.into_object_difficulties(),
+        flashlight: flashlight.map_or_else(Vec::new, StrainSkill::into_current_strain_peaks),
     })
 }

@@ -54,8 +54,28 @@ impl GameMods {
     /// Returns the mods' clock rate.
     ///
     /// In case of variable clock rates like for `WindUp`, this will return
-    /// `1.0`.
+    /// the initial rate, just like osu! does.
     pub(crate) fn clock_rate(&self) -> f64 {
+        /// The initial rate of mods with a variable clock rate.
+        fn initial_rate(m: &GameMod) -> Option<f64> {
+            let rate = match m {
+                GameMod::WindUpOsu(m) => m.initial_rate,
+                GameMod::WindUpTaiko(m) => m.initial_rate,
+                GameMod::WindUpCatch(m) => m.initial_rate,
+                GameMod::WindUpMania(m) => m.initial_rate,
+                GameMod::WindDownOsu(m) => m.initial_rate,
+                GameMod::WindDownTaiko(m) => m.initial_rate,
+                GameMod::WindDownCatch(m) => m.initial_rate,
+                GameMod::WindDownMania(m) => m.initial_rate,
+                GameMod::AdaptiveSpeedOsu(m) => m.initial_rate,
+                GameMod::AdaptiveSpeedTaiko(m) => m.initial_rate,
+                GameMod::AdaptiveSpeedMania(m) => m.initial_rate,
+                _ => return None,
+            };
+
+            Some(rate.unwrap_or(1.0))
+        }
+
         match self {
             Self::Lazer(mods) => mods
                 .iter()
@@ -66,7 +86,7 @@ impl GameMods {
                         }
                         GameModIntermode::Nightcore => 1.5,
                         GameModIntermode::Daycore => 0.75,
-                        _ => return None,
+                        _ => return initial_rate(m),
                     };
 
                     Some(default * (m.clock_rate()? / default))
@@ -128,6 +148,8 @@ impl GameMods {
             Self::Intermode(mods) => {
                 if mods.contains(GameModIntermode::HardRock) {
                     Reflection::Vertical
+                } else if mods.contains(GameModIntermode::Mirror) {
+                    Reflection::Horizontal
                 } else {
                     Reflection::None
                 }
@@ -139,6 +161,15 @@ impl GameMods {
                     Reflection::None
                 }
             }
+        }
+    }
+
+    /// Whether the amount of columns should be doubled for osu!mania converts.
+    pub(crate) fn dual_stages(&self) -> bool {
+        match self {
+            Self::Lazer(mods) => mods.contains_intermode(GameModIntermode::DualStages),
+            Self::Intermode(mods) => mods.contains(GameModIntermode::DualStages),
+            Self::Legacy(mods) => mods.contains(GameModsLegacy::KeyCoop),
         }
     }
 
@@ -245,26 +276,42 @@ impl GameMods {
             .map(|seed| seed as i32)
     }
 
+    /// The attraction strength if the Magnetised mod is enabled.
     pub(crate) fn attraction_strength(&self) -> Option<f64> {
-        let Self::Lazer(mods) = self else { return None };
+        const DEFAULT: f64 = 0.5;
 
-        mods.iter()
-            .find_map(|m| match m {
-                GameMod::MagnetisedOsu(mg) => Some(mg.attraction_strength),
+        match self {
+            Self::Lazer(mods) => mods.iter().find_map(|m| match m {
+                // The value is stored as f32 in osu!
+                GameMod::MagnetisedOsu(mg) => Some(
+                    mg.attraction_strength
+                        .map_or(DEFAULT, |strength| f64::from(strength as f32)),
+                ),
                 _ => None,
-            })
-            .flatten()
+            }),
+            Self::Intermode(mods) => mods
+                .contains(GameModIntermode::Magnetised)
+                .then_some(DEFAULT),
+            Self::Legacy(_) => None,
+        }
     }
 
+    /// The initial scale if the Deflate mod is enabled.
     pub(crate) fn deflate_start_scale(&self) -> Option<f64> {
-        let Self::Lazer(mods) = self else { return None };
+        const DEFAULT: f64 = 2.0;
 
-        mods.iter()
-            .find_map(|m| match m {
-                GameMod::DeflateOsu(df) => Some(df.start_scale),
+        match self {
+            Self::Lazer(mods) => mods.iter().find_map(|m| match m {
+                // The value is stored as f32 in osu!
+                GameMod::DeflateOsu(df) => Some(
+                    df.start_scale
+                        .map_or(DEFAULT, |scale| f64::from(scale as f32)),
+                ),
                 _ => None,
-            })
-            .flatten()
+            }),
+            Self::Intermode(mods) => mods.contains(GameModIntermode::Deflate).then_some(DEFAULT),
+            Self::Legacy(_) => None,
+        }
     }
 
     pub(crate) fn hd_only_fade_approach_circles(&self) -> Option<bool> {

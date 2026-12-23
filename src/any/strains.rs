@@ -13,6 +13,8 @@ pub enum Strains {
 
 impl Strains {
     /// Time inbetween two strains in ms.
+    ///
+    /// Note that for osu!standard this only applies to [`OsuStrains::flashlight`].
     pub const fn section_len(&self) -> f64 {
         match self {
             Strains::Osu(_) => OsuStrains::SECTION_LEN,

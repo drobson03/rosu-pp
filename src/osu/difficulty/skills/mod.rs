@@ -1,4 +1,4 @@
-use crate::{any::difficulty::skills::StrainSkill, model::mods::GameMods};
+use crate::{any::difficulty::skills::StrainSkill, model::mods::GameMods, util::difficulty::pow};
 
 use self::{aim::Aim, flashlight::Flashlight, reading::Reading, speed::Speed};
 
@@ -18,13 +18,13 @@ pub struct OsuSkills {
 }
 
 impl OsuSkills {
-    pub fn new(mods: &GameMods, scaling_factor: &ScalingFactor) -> Self {
+    pub fn new(mods: &GameMods, scaling_factor: &ScalingFactor, total_objects: usize) -> Self {
         let aim = Aim::new(mods, true);
         let aim_no_sliders = Aim::new(mods, false);
         let speed = Speed::new(mods);
         let reading = Reading::new(mods);
         let flashlight = if mods.fl() {
-            Some(Flashlight::new(mods, scaling_factor.radius))
+            Some(Flashlight::new(mods, scaling_factor.radius, total_objects))
         } else {
             None
         };
@@ -50,14 +50,10 @@ impl OsuSkills {
 }
 
 pub fn harmonic_difficulty_to_performance(difficulty: f64) -> f64 {
-    4.0 * difficulty.powi(3)
+    4.0 * pow(difficulty, 3)
 }
 
-pub fn harmonic_sum(
-    difficulties: &[f64],
-    harmonic_scale: f64,
-    decay_exponent: f64,
-) -> (f64, f64) {
+pub fn harmonic_sum(difficulties: &[f64], harmonic_scale: f64, decay_exponent: f64) -> (f64, f64) {
     if difficulties.is_empty() {
         return (0.0, 0.0);
     }

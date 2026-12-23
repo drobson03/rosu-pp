@@ -8,7 +8,7 @@ use crate::{
     model::mode::ConvertError,
     osu::{
         convert::convert_objects,
-        legacy_score_simulator::gradual::GradualLegacyScoreSimulator,
+        legacy_score_simulator::{OsuLegacyScoreSimulator, legacy_score_base_multiplier},
         object::{OsuObject, OsuObjectKind},
         utils::legacy_score::GradualNestedScorePerObject,
     },
@@ -64,8 +64,7 @@ pub struct OsuGradualDifficulty {
     // `osu_objects` will immediately invalidate `diff_objects`.
     diff_objects: Box<[OsuDifficultyObject<'static>]>,
     osu_objects: OsuObjects,
-    // Boxed to reduce the field's size
-    score_simulator: Box<GradualLegacyScoreSimulator>,
+    score_simulator: OsuLegacyScoreSimulator,
     nested_score: GradualNestedScorePerObject,
     // Additional safety measure that this type can't be cloned as it would
     // invalidate `diff_objects`.
@@ -89,6 +88,30 @@ impl OsuGradualDifficulty {
         map.check_suspicion()?;
 
         Ok(new(difficulty, &map))
+    }
+
+    /// Process the next hit object without evaluating the skills.
+    fn process_next(&mut self) -> Option<()> {
+        let h = self.osu_objects.get(self.idx)?;
+
+        let score_attrs = self.score_simulator.simulate_next(h);
+        self.attrs.maximum_legacy_combo_score = score_attrs.combo_score as f64;
+        self.attrs.nested_score_per_object = self.nested_score.calculate_next(h);
+
+        Self::increment_combo(h, &mut self.attrs);
+
+        // The first difficulty object belongs to the second note since each
+        // difficulty object requires the current and the last note. Hence, if
+        // we're still on the first object, we don't have a difficulty object
+        // yet and just skip processing.
+        if let Some(diff_idx) = self.idx.checked_sub(1) {
+            let curr = self.diff_objects.get(diff_idx)?;
+            self.skills.process(curr, &self.diff_objects);
+        }
+
+        self.idx += 1;
+
+        Some(())
     }
 
     fn increment_combo(h: &OsuObject, attrs: &mut OsuDifficultyAttributes) {
@@ -133,10 +156,6 @@ fn new(difficulty: Difficulty, map: &Beatmap) -> OsuGradualDifficulty {
     attrs.n_spinners = 0;
     attrs.max_combo = 0;
 
-    if let Some(h) = osu_objects.first() {
-        OsuGradualDifficulty::increment_combo(h, &mut attrs);
-    }
-
     let mut osu_objects = OsuObjects::new(osu_objects);
 
     let great_hit_window = map_attrs.hit_windows().od_great.unwrap_or(0.0);
@@ -149,10 +168,12 @@ fn new(difficulty: Difficulty, map: &Beatmap) -> OsuGradualDifficulty {
         osu_objects.iter_mut(),
     );
 
-    let skills = OsuSkills::new(mods, &scaling_factor);
+    let skills = OsuSkills::new(mods, &scaling_factor, map.hit_objects.len());
     let diff_objects = extend_lifetime(diff_objects.into_boxed_slice());
 
-    let score_simulator = GradualLegacyScoreSimulator::new(map, map_attrs);
+    attrs.legacy_score_base_multiplier = f64::from(legacy_score_base_multiplier(map));
+
+    let score_simulator = OsuLegacyScoreSimulator::new(attrs.legacy_score_base_multiplier);
     let nested_score = GradualNestedScorePerObject::default();
 
     OsuGradualDifficulty {
@@ -162,7 +183,7 @@ fn new(difficulty: Difficulty, map: &Beatmap) -> OsuGradualDifficulty {
         skills,
         diff_objects,
         osu_objects,
-        score_simulator: Box::new(score_simulator),
+        score_simulator,
         nested_score,
         _not_clonable: NotClonable,
     }
@@ -181,35 +202,7 @@ impl Iterator for OsuGradualDifficulty {
     type Item = OsuDifficultyAttributes;
 
     fn next(&mut self) -> Option<Self::Item> {
-        if let Some(h) = self.osu_objects.get(self.idx) {
-            let score_attrs = self.score_simulator.simulate_next(h);
-            self.attrs.maximum_legacy_combo_score = score_attrs.combo_score as f64;
-
-            // Importantly, the `score_multipler` method is called *after*
-            // `simulate_next` so that the simulator's internal fields have
-            // been adjusted to the current object.
-            self.attrs.legacy_score_base_multiplier =
-                self.score_simulator.score_multiplier(h, false);
-
-            let slider_nested_score_per_object = self.nested_score.calculate_next(h);
-            self.attrs.nested_score_per_object = slider_nested_score_per_object;
-        }
-
-        // The first difficulty object belongs to the second note since each
-        // difficulty object requires the current and the last note. Hence, if
-        // we're still on the first object, we don't have a difficulty object
-        // yet and just skip processing.
-        if self.idx > 0 {
-            let curr = self.diff_objects.get(self.idx - 1)?;
-
-            self.skills.process(curr, &self.diff_objects);
-
-            Self::increment_combo(curr.base, &mut self.attrs);
-        } else if self.osu_objects.is_empty() {
-            return None;
-        }
-
-        self.idx += 1;
+        self.process_next()?;
 
         let mut attrs = self.attrs.clone();
 
@@ -225,40 +218,10 @@ impl Iterator for OsuGradualDifficulty {
     }
 
     fn nth(&mut self, n: usize) -> Option<Self::Item> {
-        let skip_iter = self.diff_objects.iter().skip(self.idx.saturating_sub(1));
+        let skip = cmp::min(n, self.len().saturating_sub(1));
 
-        let mut take = cmp::min(n, self.len().saturating_sub(1));
-
-        // The first note has no difficulty object
-        if self.idx == 0 && take > 0 {
-            if let Some(h) = self.osu_objects.get(self.idx) {
-                let score_attrs = self.score_simulator.simulate_next(h);
-                self.attrs.maximum_legacy_combo_score = score_attrs.combo_score as f64;
-                self.attrs.legacy_score_base_multiplier =
-                    self.score_simulator.score_multiplier(h, false);
-
-                let slider_nested_score_per_object = self.nested_score.calculate_next(h);
-                self.attrs.nested_score_per_object = slider_nested_score_per_object;
-            }
-
-            take -= 1;
-            self.idx += 1;
-        }
-
-        for curr in skip_iter.take(take) {
-            if let Some(h) = self.osu_objects.get(self.idx) {
-                let score_attrs = self.score_simulator.simulate_next(h);
-                self.attrs.maximum_legacy_combo_score = score_attrs.combo_score as f64;
-                self.attrs.legacy_score_base_multiplier =
-                    self.score_simulator.score_multiplier(h, false);
-
-                let slider_nested_score_per_object = self.nested_score.calculate_next(h);
-                self.attrs.nested_score_per_object = slider_nested_score_per_object;
-            }
-
-            self.skills.process(curr, &self.diff_objects);
-            Self::increment_combo(curr.base, &mut self.attrs);
-            self.idx += 1;
+        for _ in 0..skip {
+            self.process_next()?;
         }
 
         self.next()
@@ -267,7 +230,7 @@ impl Iterator for OsuGradualDifficulty {
 
 impl ExactSizeIterator for OsuGradualDifficulty {
     fn len(&self) -> usize {
-        self.diff_objects.len() + 1 - self.idx
+        self.osu_objects.len() - self.idx
     }
 }
 
@@ -290,8 +253,8 @@ mod osu_objects {
             self.objects.get(idx)
         }
 
-        pub(super) const fn is_empty(&self) -> bool {
-            self.objects.is_empty()
+        pub(super) const fn len(&self) -> usize {
+            self.objects.len()
         }
 
         pub(super) fn iter_mut(&mut self) -> impl ExactSizeIterator<Item = Pin<&mut OsuObject>> {

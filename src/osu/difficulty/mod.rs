@@ -15,7 +15,7 @@ use crate::{
                 OsuSkills, aim::Aim, flashlight::Flashlight, harmonic_difficulty_to_performance,
             },
         },
-        legacy_score_simulator::OsuLegacyScoreSimulator,
+        legacy_score_simulator::{OsuLegacyScoreSimulator, legacy_score_base_multiplier},
         object::OsuObject,
         performance::{PERFORMANCE_BASE_MULTIPLIER, PERFORMANCE_NORM_EXPONENT},
         utils::legacy_score::NestedScorePerObject,
@@ -71,18 +71,13 @@ fn calculate_difficulty(difficulty: &Difficulty, map: &Beatmap) -> OsuDifficulty
         return attrs;
     }
 
-    let mut simulator = OsuLegacyScoreSimulator::new(&osu_objects, map, passed_objects);
+    attrs.legacy_score_base_multiplier = f64::from(legacy_score_base_multiplier(map));
 
-    let score_attrs = simulator.simulate();
-    attrs.maximum_legacy_combo_score = score_attrs.combo_score as f64;
+    let mut simulator = OsuLegacyScoreSimulator::new(attrs.legacy_score_base_multiplier);
 
-    let map_attrs = map.attributes().difficulty(difficulty).build();
-
-    attrs.legacy_score_base_multiplier = f64::from(OsuLegacyScoreSimulator::score_multiplier(
-        map,
-        &map_attrs,
-        passed_objects,
-    ));
+    for h in osu_objects.iter().take(passed_objects) {
+        attrs.maximum_legacy_combo_score = simulator.simulate_next(h).combo_score as f64;
+    }
 
     let slider_nested_score_per_object =
         NestedScorePerObject::calculate(&osu_objects, passed_objects);
@@ -100,7 +95,6 @@ pub struct OsuDifficultySetup {
 
 impl OsuDifficultySetup {
     pub fn new(difficulty: &Difficulty, map: &Beatmap) -> Self {
-        let clock_rate = difficulty.get_clock_rate();
         let map_attrs = map.attributes().difficulty(difficulty).build();
         let hit_windows = map_attrs.hit_windows();
         let scaling_factor = ScalingFactor::new(map_attrs.cs());
@@ -114,7 +108,7 @@ impl OsuDifficultySetup {
             ..Default::default()
         };
 
-        let time_preempt = f64::from((hit_windows.ar.unwrap_or(0.0) * clock_rate) as f32);
+        let time_preempt = map_attrs.time_preempt();
 
         Self {
             scaling_factor,
@@ -164,7 +158,7 @@ impl DifficultyValues {
             osu_object_iter,
         );
 
-        let mut skills = OsuSkills::new(mods, &scaling_factor);
+        let mut skills = OsuSkills::new(mods, &scaling_factor, map.hit_objects.len());
 
         // The first hit object has no difficulty object
         let take_diff_objects = cmp::min(map.hit_objects.len(), take).saturating_sub(1);
@@ -238,7 +232,8 @@ impl DifficultyValues {
         let difficult_sliders = aim.get_difficult_sliders();
 
         let aim_rating = calculate_aim_difficulty_rating(aim_difficulty_value);
-        let aim_no_sliders_rating = calculate_aim_difficulty_rating(aim_no_sliders_difficulty_value);
+        let aim_no_sliders_rating =
+            calculate_aim_difficulty_rating(aim_no_sliders_difficulty_value);
 
         let slider_factor = if aim_difficulty_value > 0.0 {
             aim_no_sliders_rating / aim_rating
@@ -250,7 +245,7 @@ impl DifficultyValues {
         let reading_rating = calculate_difficulty_rating(reading_difficulty_value);
 
         let flashlight_rating = if let Some(fl) = flashlight {
-            calculate_difficulty_rating(fl.scaled_difficulty_value(attrs.n_objects()))
+            calculate_difficulty_rating(fl.scaled_difficulty_value())
         } else {
             0.0
         };

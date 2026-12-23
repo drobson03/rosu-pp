@@ -1,7 +1,7 @@
 use crate::{
     any::difficulty::object::IDifficultyObject,
     osu::difficulty::object::OsuDifficultyObject,
-    util::difficulty::{smootherstep, smoothstep},
+    util::difficulty::{pow, smootherstep, smoothstep},
 };
 
 use super::SnapAimEvaluator;
@@ -54,7 +54,7 @@ impl FlowAimEvaluator {
         // Rhythm changes are harder to flow
         let max_dt = curr.adjusted_delta_time.max(osu_last.adjusted_delta_time);
         let min_dt = curr.adjusted_delta_time.min(osu_last.adjusted_delta_time);
-        flow_diff *= 1.0 + ((max_dt - min_dt) / 50.0).powi(4).min(0.25);
+        flow_diff *= 1.0 + pow((max_dt - min_dt) / 50.0, 4).min(0.25);
 
         if let Some((curr_angle, last_angle)) = curr.angle.zip(osu_last.angle) {
             let angle_diff = (curr_angle - last_angle).abs();
@@ -89,10 +89,9 @@ impl FlowAimEvaluator {
                 1.0,
             );
 
-            let overlap_velocity_buff = (f64::from(OsuDifficultyObject::NORMALIZED_DIAMETER)
-                * 1.25
-                / min_dt)
-                .min((prev_velocity - curr_velocity).abs());
+            let overlap_velocity_buff =
+                (f64::from(OsuDifficultyObject::NORMALIZED_DIAMETER) * 1.25 / min_dt)
+                    .min((prev_velocity - curr_velocity).abs());
 
             flow_diff += overlap_velocity_buff
                 * dist_ratio
@@ -106,12 +105,17 @@ impl FlowAimEvaluator {
 
         flow_diff = flow_diff.powf(1.45);
 
-        flow_diff * smootherstep(curr_dist, 0.0, f64::from(OsuDifficultyObject::NORMALIZED_RADIUS))
+        flow_diff
+            * smootherstep(
+                curr_dist,
+                0.0,
+                f64::from(OsuDifficultyObject::NORMALIZED_RADIUS),
+            )
     }
 
     fn calculate_overlap_factor(first: &OsuDifficultyObject, second: &OsuDifficultyObject) -> f64 {
         let radius = first.radius;
         let distance = f64::from((first.base.stacked_pos() - second.base.stacked_pos()).length());
-        (1.0 - ((distance - radius).max(0.0) / radius).powi(2)).clamp(0.0, 1.0)
+        (1.0 - pow((distance - radius).max(0.0) / radius, 2)).clamp(0.0, 1.0)
     }
 }

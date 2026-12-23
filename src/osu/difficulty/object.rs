@@ -5,10 +5,12 @@ use rosu_map::util::Pos;
 use crate::{
     any::difficulty::object::{HasStartTime, IDifficultyObject},
     osu::object::{OsuObject, OsuObjectKind},
-    util::difficulty::reverse_lerp,
+    util::difficulty::{pow, reverse_lerp},
 };
 
-use super::{HD_FADE_IN_DURATION_MULTIPLIER, HD_FADE_OUT_DURATION_MULTIPLIER, scaling_factor::ScalingFactor};
+use super::{
+    HD_FADE_IN_DURATION_MULTIPLIER, HD_FADE_OUT_DURATION_MULTIPLIER, scaling_factor::ScalingFactor,
+};
 
 pub struct OsuDifficultyObject<'a> {
     pub idx: usize,
@@ -129,7 +131,12 @@ impl<'a> OsuDifficultyObject<'a> {
 
         if hidden {
             // Taken from OsuModHidden: TimeFadeIn is adjusted to TimePreempt * 0.4.
-            let hd_time_fade_in = time_preempt * HD_FADE_IN_DURATION_MULTIPLIER;
+            // * Sliders retain their default TimeFadeIn to match Stable
+            let hd_time_fade_in = if self.base.is_slider() {
+                fade_in_duration
+            } else {
+                time_preempt * HD_FADE_IN_DURATION_MULTIPLIER
+            };
             let fade_out_start_time = self.base.start_time - time_preempt + hd_time_fade_in;
             let fade_out_duration = time_preempt * HD_FADE_OUT_DURATION_MULTIPLIER;
 
@@ -149,15 +156,17 @@ impl<'a> OsuDifficultyObject<'a> {
         let delta_diff = (next_delta_time - curr_delta_time).abs();
 
         let speed_ratio = curr_delta_time / curr_delta_time.max(delta_diff);
-        let window_ratio = (curr_delta_time / self.hit_window_great).min(1.0).powi(5);
+        let window_ratio = pow((curr_delta_time / self.hit_window_great).min(1.0), 5);
 
         // Can't doubletap if circles don't intersect
-        let distance_factor = reverse_lerp(
-            self.lazy_jump_dist,
-            f64::from(Self::NORMALIZED_DIAMETER),
-            f64::from(Self::NORMALIZED_RADIUS),
-        )
-        .powi(2);
+        let distance_factor = pow(
+            reverse_lerp(
+                self.lazy_jump_dist,
+                f64::from(Self::NORMALIZED_DIAMETER),
+                f64::from(Self::NORMALIZED_RADIUS),
+            ),
+            2,
+        );
 
         1.0 - speed_ratio.powf(distance_factor * (1.0 - window_ratio))
     }
@@ -192,7 +201,8 @@ impl<'a> OsuDifficultyObject<'a> {
             last_object.stacked_pos()
         };
 
-        self.jump_dist = f64::from((last_object.stacked_pos() - self.base.stacked_pos()).length() * sf);
+        self.jump_dist =
+            f64::from((last_object.stacked_pos() - self.base.stacked_pos()).length() * sf);
         self.lazy_jump_dist = f64::from((self.base.stacked_pos() - last_cursor_pos).length() * sf);
         self.min_jump_dist = self.lazy_jump_dist;
 
@@ -230,8 +240,11 @@ impl<'a> OsuDifficultyObject<'a> {
 
             let last_last_cursor_pos = Self::get_end_cursor_pos(last_last_diff_obj);
 
-            let angle =
-                Self::calculate_angle(self.base.stacked_pos(), last_cursor_pos, last_last_cursor_pos);
+            let angle = Self::calculate_angle(
+                self.base.stacked_pos(),
+                last_cursor_pos,
+                last_last_cursor_pos,
+            );
             let slider_angle = Self::calculate_slider_angle(
                 self.base.stacked_pos(),
                 last_diff_obj,

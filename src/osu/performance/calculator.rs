@@ -11,7 +11,7 @@ use crate::{
         legacy_score_miss_calc::OsuLegacyScoreMissCalculator,
     },
     util::{
-        difficulty::{erf, erf_inv, logistic, norm, reverse_lerp, smoothstep},
+        difficulty::{erf, erf_inv, logistic, norm, pow, reverse_lerp, smoothstep},
         float_ext::FloatExt,
     },
 };
@@ -122,10 +122,10 @@ impl OsuPerformanceCalculator<'_> {
             let (n100_mult, n50_mult) = if od > 0.0 {
                 (
                     0.75 * (1.0 - od / 13.33).max(0.0),
-                    (1.0 - (od / 13.33).powf(5.0)).max(0.0),
+                    (1.0 - pow(od / 13.33, 5)).max(0.0),
                 )
             } else {
-                (1.0, 1.0)
+                (0.75, 1.0)
             };
 
             // * As we're adding Oks and Mehs to an approximated number of combo breaks the result can be
@@ -138,8 +138,7 @@ impl OsuPerformanceCalculator<'_> {
 
         let speed_deviation = self.calculate_speed_deviation();
 
-        let aim_value =
-            self.compute_aim_value(effective_miss_count, aim_estimated_slider_breaks);
+        let aim_value = self.compute_aim_value(effective_miss_count, aim_estimated_slider_breaks);
         let speed_value = self.compute_speed_value(
             speed_deviation,
             effective_miss_count,
@@ -205,10 +204,10 @@ impl OsuPerformanceCalculator<'_> {
             };
 
             let slider_nerf_factor = (1.0 - self.attrs.slider_factor)
-                * f64::powf(
+                * pow(
                     1.0 - estimate_improperly_followed_difficult_sliders
                         / self.attrs.aim_difficult_slider_count,
-                    3.0,
+                    3,
                 )
                 + self.attrs.slider_factor;
             aim_difficulty *= slider_nerf_factor;
@@ -288,7 +287,7 @@ impl OsuPerformanceCalculator<'_> {
         let effective_acc = erf(effective_hit_window / speed_deviation);
 
         // * Scale speed value by normalized accuracy.
-        speed_value *= effective_acc.powi(2);
+        speed_value *= pow(effective_acc, 2);
 
         speed_value
     }
@@ -391,7 +390,7 @@ impl OsuPerformanceCalculator<'_> {
         }
 
         // * Scale the reading value with accuracy _harshly_.
-        reading_value *= self.acc.powi(3);
+        reading_value *= pow(self.acc, 3);
 
         reading_value
     }
@@ -412,7 +411,7 @@ impl OsuPerformanceCalculator<'_> {
 
         if *using_classic_slider_acc {
             let likely_missed_sliderend_portion =
-                0.04 + 0.06 * attrs.aim_top_weighted_slider_factor.min(1.0).powi(2);
+                0.04 + 0.06 * pow(attrs.aim_top_weighted_slider_factor.min(1.0), 2);
 
             let full_combo_threshold = f64::from(attrs.max_combo)
                 - (4.0 + likely_missed_sliderend_portion * f64::from(attrs.n_sliders))
@@ -473,9 +472,9 @@ impl OsuPerformanceCalculator<'_> {
 
         // * Scores with more Oks and Mehs are more likely to have slider breaks.
         // * We add an arbitrary value to both sides of the division to make it more stable on extreme ends.
-        let non_miss_mistake_adjustment =
-            (f64::from(non_miss_mistakes) - estimated_slider_breaks + 4.5)
-                / (f64::from(non_miss_mistakes) + 4.0);
+        let non_miss_mistake_adjustment = (f64::from(non_miss_mistakes) - estimated_slider_breaks
+            + 4.5)
+            / (f64::from(non_miss_mistakes) + 4.0);
 
         // * There is a low probability of extra slider breaks on effective miss counts close to 1, as score based calculations are good at indicating if only a single break occurred.
         estimated_slider_breaks *= smoothstep(effective_miss_count, 1.0, 2.0);
@@ -548,7 +547,7 @@ impl OsuPerformanceCalculator<'_> {
 
             let ok_hit_window_tail_amount = f64::sqrt(2.0 / PI)
                 * ok_hit_window
-                * f64::exp(-0.5 * f64::powf(ok_hit_window / deviation, 2.0))
+                * f64::exp(-0.5 * pow(ok_hit_window / deviation, 2))
                 / (deviation * erf(ok_hit_window / (f64::sqrt(2.0) * deviation)));
 
             deviation *= f64::sqrt(1.0 - ok_hit_window_tail_amount);
@@ -562,7 +561,7 @@ impl OsuPerformanceCalculator<'_> {
             / 3.0;
 
         let deviation = f64::sqrt(
-            ((relevant_count_great + relevant_count_ok) * f64::powf(deviation, 2.0)
+            ((relevant_count_great + relevant_count_ok) * pow(deviation, 2)
                 + relevant_count_meh * meh_variance)
                 / (relevant_count_great + relevant_count_ok + relevant_count_meh),
         );
@@ -593,8 +592,8 @@ impl OsuPerformanceCalculator<'_> {
     }
 
     fn calculate_traceable_bonus(&self, slider_factor: f64) -> f64 {
-        let high_ar_slider_vis_factor = 0.5 + slider_factor.powi(6) / 2.0;
-        let low_ar_slider_vis_factor = slider_factor.powi(6);
+        let high_ar_slider_vis_factor = 0.5 + pow(slider_factor, 6) / 2.0;
+        let low_ar_slider_vis_factor = pow(slider_factor, 6);
 
         let mut traceable_bonus = 0.0275;
         traceable_bonus += 0.025 * (12.0 - self.attrs.ar.max(7.0)) * high_ar_slider_vis_factor;
@@ -604,7 +603,8 @@ impl OsuPerformanceCalculator<'_> {
         }
 
         if self.attrs.ar < 0.0 {
-            traceable_bonus += 0.025 * (1.0 - 1.5_f64.powf(self.attrs.ar)) * low_ar_slider_vis_factor;
+            traceable_bonus +=
+                0.025 * (1.0 - 1.5_f64.powf(self.attrs.ar)) * low_ar_slider_vis_factor;
         }
 
         traceable_bonus

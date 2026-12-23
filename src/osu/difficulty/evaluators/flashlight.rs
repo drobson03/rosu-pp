@@ -3,6 +3,7 @@ use std::cmp;
 use crate::{
     any::difficulty::object::IDifficultyObject,
     osu::{difficulty::object::OsuDifficultyObject, object::OsuObjectKind},
+    util::difficulty::pow,
 };
 
 pub struct FlashlightEvaluator {
@@ -69,7 +70,8 @@ impl FlashlightEvaluator {
 
                 let opacity_bonus = 1.0
                     + Self::MAX_OPACITY_BONUS
-                        * (1.0 - osu_curr.opacity_at(curr_hit_obj.start_time, self.hd_fades_objects));
+                        * (1.0
+                            - osu_curr.opacity_at(curr_hit_obj.start_time, self.hd_fades_objects));
 
                 result += stack_nerf * opacity_bonus * self.scaling_factor * jump_dist
                     / cumulative_strain_time;
@@ -84,7 +86,7 @@ impl FlashlightEvaluator {
             last_obj = curr_obj;
         }
 
-        result = (small_dist_nerf * result).powi(2);
+        result = pow(small_dist_nerf * result, 2);
 
         if self.has_hidden_mod {
             result *= 1.0 + Self::HIDDEN_BONUS;
@@ -98,8 +100,9 @@ impl FlashlightEvaluator {
         if let OsuObjectKind::Slider(slider) = &osu_curr.base.kind {
             let pixel_travel_dist = osu_curr.lazy_travel_dist / self.scaling_factor;
 
-            slider_bonus =
-                (pixel_travel_dist / osu_curr.travel_time - Self::MIN_VELOCITY).max(0.0).sqrt();
+            slider_bonus = (pixel_travel_dist / osu_curr.travel_time - Self::MIN_VELOCITY)
+                .max(0.0)
+                .sqrt();
 
             slider_bonus *= pixel_travel_dist;
 

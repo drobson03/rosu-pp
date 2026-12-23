@@ -3,92 +3,72 @@ use rosu_map::section::general::GameMode;
 use crate::{
     Beatmap,
     any::hit_result::HitResult,
-    model::beatmap::BeatmapAttributes,
     osu::object::{NestedSliderObjectKind, OsuObject, OsuObjectKind},
-    util::ruleset_ext::calculate_difficulty_peppy_stars,
+    util::ruleset_ext::{PeppyStarsDifficulty, calculate_difficulty_peppy_stars},
 };
 
-pub mod gradual;
+/// Calculates the base multiplier that stable applied to the combo portion of
+/// a score.
+///
+/// Notably, neither mods nor custom attributes affect this value, and it always
+/// considers the *full* map, even if only some of its objects were passed.
+pub fn legacy_score_base_multiplier(map: &Beatmap) -> i32 {
+    let hit_objects = &map.hit_objects;
 
-pub struct OsuLegacyScoreSimulator<'a> {
-    osu_objects: &'a [OsuObject],
-    passed_objects: usize,
+    let mut drain_len = 0;
+
+    if let Some((first, last)) = hit_objects.first().zip(hit_objects.last()) {
+        let round_time = |time: f64| time.round_ties_even() as i32;
+
+        let break_len: i32 = map
+            .breaks
+            .iter()
+            .map(|b| round_time(b.end_time) - round_time(b.start_time))
+            .sum();
+
+        drain_len = (round_time(last.start_time) - round_time(first.start_time) - break_len) / 1000;
+    }
+
+    let difficulty = PeppyStarsDifficulty {
+        hp: map.hp,
+        od: map.od,
+        cs: map.cs,
+    };
+
+    calculate_difficulty_peppy_stars(difficulty, hit_objects.len() as i32, drain_len)
+}
+
+/// Simulates the maximum score of stable's scoring system, one object at a time.
+pub struct OsuLegacyScoreSimulator {
+    attrs: LegacyScoreAttributes,
     inner: LegacyScoreSimulatorInner,
     score_multiplier: f64,
 }
 
-impl<'a> OsuLegacyScoreSimulator<'a> {
-    pub fn new(osu_objects: &'a [OsuObject], map: &Beatmap, passed_objects: usize) -> Self {
-        // Note that no mods are being applied here. Apparently, this is how
-        // lazer wants to it /shrug
-        let map_attrs = map.attributes().build();
-        let score_multiplier = Self::score_multiplier(map, &map_attrs, passed_objects);
-
+impl OsuLegacyScoreSimulator {
+    /// The `score_multiplier` should come from [`legacy_score_base_multiplier`].
+    pub fn new(score_multiplier: f64) -> Self {
         Self {
-            osu_objects,
-            passed_objects,
+            attrs: LegacyScoreAttributes::default(),
             inner: LegacyScoreSimulatorInner::default(),
-            score_multiplier: f64::from(score_multiplier),
+            score_multiplier,
         }
     }
 
-    pub fn score_multiplier(
-        map: &Beatmap,
-        map_attrs: &BeatmapAttributes,
-        passed_objects: usize,
-    ) -> i32 {
-        let hit_objects = &map.hit_objects;
+    /// Process the next object and return the attributes up to that point.
+    pub fn simulate_next(&mut self, hit_object: &OsuObject) -> &LegacyScoreAttributes {
+        self.simulate_hit(hit_object);
+        self.inner.finalize(&mut self.attrs);
 
-        let object_count = hit_objects.iter().take(passed_objects).count() as i32;
-
-        let mut drain_len = 0;
-
-        let first = hit_objects.first();
-
-        let last = hit_objects
-            .get(passed_objects.saturating_sub(1))
-            .or(hit_objects.last());
-
-        if let Some((first, last)) = first.zip(last) {
-            let break_len: i32 = map
-                .breaks
-                .iter()
-                // Note that this does not account for notes appearing during
-                // breaks or overlapping breaks.
-                .take_while(|b| b.end_time < last.start_time)
-                .map(|b| {
-                    b.end_time.round_ties_even() as i32 - b.start_time.round_ties_even() as i32
-                })
-                .sum();
-
-            let full_len = last.start_time.round_ties_even() as i32
-                - first.start_time.round_ties_even() as i32;
-
-            drain_len = (full_len - break_len) / 1000;
-        }
-
-        calculate_difficulty_peppy_stars(map_attrs, object_count, drain_len)
+        &self.attrs
     }
 
-    pub fn simulate(&mut self) -> LegacyScoreAttributes {
-        let mut attrs = LegacyScoreAttributes::default();
-
-        for obj in self.osu_objects.iter().take(self.passed_objects) {
-            self.simulate_hit(obj, &mut attrs);
-        }
-
-        self.inner.finalize(&mut attrs);
-
-        attrs
-    }
-
-    fn simulate_hit(&mut self, hit_object: &OsuObject, attrs: &mut LegacyScoreAttributes) {
+    fn simulate_hit(&mut self, hit_object: &OsuObject) {
         const DEFAULT_BONUS_RESULT: HitResult = HitResult::None;
 
         match hit_object.kind {
             OsuObjectKind::Circle => {
                 self.unrolled_recursion(
-                    attrs,
                     AddScoreComboMultiplier::Yes,
                     IsBonus::default(),
                     IncreaseCombo::default(),
@@ -99,7 +79,6 @@ impl<'a> OsuLegacyScoreSimulator<'a> {
             OsuObjectKind::Slider(ref slider) => {
                 // Slider head
                 self.unrolled_recursion(
-                    attrs,
                     AddScoreComboMultiplier::default(),
                     IsBonus::default(),
                     IncreaseCombo::default(),
@@ -111,7 +90,6 @@ impl<'a> OsuLegacyScoreSimulator<'a> {
                     match nested.kind {
                         NestedSliderObjectKind::Repeat | NestedSliderObjectKind::Tail => {
                             self.unrolled_recursion(
-                                attrs,
                                 AddScoreComboMultiplier::default(),
                                 IsBonus::default(),
                                 IncreaseCombo::default(),
@@ -121,7 +99,6 @@ impl<'a> OsuLegacyScoreSimulator<'a> {
                         }
                         NestedSliderObjectKind::Tick => {
                             self.unrolled_recursion(
-                                attrs,
                                 AddScoreComboMultiplier::default(),
                                 IsBonus::default(),
                                 IncreaseCombo::default(),
@@ -133,7 +110,6 @@ impl<'a> OsuLegacyScoreSimulator<'a> {
                 }
 
                 self.unrolled_recursion(
-                    attrs,
                     AddScoreComboMultiplier::Yes,
                     IsBonus::default(),
                     IncreaseCombo::No,
@@ -167,7 +143,6 @@ impl<'a> OsuLegacyScoreSimulator<'a> {
                         && (i - half_spins_required_before_bonus) % 2 == 0
                     {
                         self.unrolled_recursion(
-                            attrs,
                             AddScoreComboMultiplier::default(),
                             IsBonus::Yes,
                             IncreaseCombo::No,
@@ -176,7 +151,6 @@ impl<'a> OsuLegacyScoreSimulator<'a> {
                         );
                     } else if i > 1 && i % 2 == 0 {
                         self.unrolled_recursion(
-                            attrs,
                             AddScoreComboMultiplier::default(),
                             IsBonus::Yes,
                             IncreaseCombo::No,
@@ -187,7 +161,6 @@ impl<'a> OsuLegacyScoreSimulator<'a> {
                 }
 
                 self.unrolled_recursion(
-                    attrs,
                     AddScoreComboMultiplier::Yes,
                     IsBonus::default(),
                     IncreaseCombo::default(),
@@ -200,7 +173,6 @@ impl<'a> OsuLegacyScoreSimulator<'a> {
 
     fn unrolled_recursion(
         &mut self,
-        attrs: &mut LegacyScoreAttributes,
         add_score_combo_multiplier: AddScoreComboMultiplier,
         is_bonus: IsBonus,
         increase_combo: IncreaseCombo,
@@ -208,7 +180,7 @@ impl<'a> OsuLegacyScoreSimulator<'a> {
         bonus_result: HitResult,
     ) {
         let factor = self.inner.unrolled_recursion(
-            attrs,
+            &mut self.attrs,
             add_score_combo_multiplier,
             is_bonus,
             increase_combo,
@@ -217,7 +189,7 @@ impl<'a> OsuLegacyScoreSimulator<'a> {
         );
 
         if let Some(factor) = factor {
-            attrs.combo_score += i64::from((factor * self.score_multiplier) as i32);
+            self.attrs.combo_score += i64::from((factor * self.score_multiplier) as i32);
         }
     }
 }

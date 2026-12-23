@@ -1,7 +1,7 @@
 use crate::{
     any::difficulty::object::IDifficultyObject,
     osu::difficulty::object::OsuDifficultyObject,
-    util::difficulty::{milliseconds_to_bpm, reverse_lerp, smootherstep, smoothstep},
+    util::difficulty::{milliseconds_to_bpm, pow, reverse_lerp, smootherstep, smoothstep},
 };
 
 pub struct SnapAimEvaluator;
@@ -64,7 +64,8 @@ impl SnapAimEvaluator {
                 acute_angle_bonus *= 0.08
                     + 0.92
                         * (1.0
-                            - acute_angle_bonus.min(Self::calc_angle_acuteness(last_angle).powi(3)));
+                            - acute_angle_bonus
+                                .min(pow(Self::calc_angle_acuteness(last_angle), 3)));
                 acute_angle_bonus *= velocity_influence
                     * smootherstep(
                         milliseconds_to_bpm(curr.adjusted_delta_time, Some(2)),
@@ -76,11 +77,14 @@ impl SnapAimEvaluator {
 
             let mut wide_angle_bonus = Self::calc_angle_wideness(curr_angle);
             wide_angle_bonus *= 0.25
-                + 0.75 * (1.0 - wide_angle_bonus.min(Self::calc_angle_wideness(last_angle).powi(3)));
+                + 0.75
+                    * (1.0 - wide_angle_bonus.min(pow(Self::calc_angle_wideness(last_angle), 3)));
 
             const WIDE_ANGLE_TIME_SCALE: f64 = 1.45;
-            let mut wide_angle_curr_vel = curr_dist / curr.adjusted_delta_time.powf(WIDE_ANGLE_TIME_SCALE);
-            let wide_angle_prev_vel = prev_dist / osu_last.adjusted_delta_time.powf(WIDE_ANGLE_TIME_SCALE);
+            let mut wide_angle_curr_vel =
+                curr_dist / curr.adjusted_delta_time.powf(WIDE_ANGLE_TIME_SCALE);
+            let wide_angle_prev_vel =
+                prev_dist / osu_last.adjusted_delta_time.powf(WIDE_ANGLE_TIME_SCALE);
 
             if osu_last.base.is_slider() && with_slider_travel_distance {
                 let slider_dist = osu_last.lazy_travel_dist + curr.lazy_jump_dist;
@@ -129,7 +133,7 @@ impl SnapAimEvaluator {
                 (diameter * 1.25 / min_dt).min((prev_velocity - curr_velocity).abs());
 
             let mut velocity_change_bonus = overlap_velocity_buff * dist_ratio;
-            velocity_change_bonus *= (min_dt / max_dt).powi(2);
+            velocity_change_bonus *= pow(min_dt / max_dt, 2);
 
             snap_diff += velocity_change_bonus * VELOCITY_CHANGE_MULTIPLIER;
         }
@@ -179,15 +183,16 @@ impl SnapAimEvaluator {
                 break;
             }
 
-            if let Some((prev_nva, curr_nva)) =
-                prev_obj.normalized_vector_angle.zip(curr.normalized_vector_angle)
+            if let Some((prev_nva, curr_nva)) = prev_obj
+                .normalized_vector_angle
+                .zip(curr.normalized_vector_angle)
             {
                 let angle_diff = (curr_nva - prev_nva).abs();
                 constant_angle_count += (8.0 * 11.25_f64.to_radians().min(angle_diff)).cos();
             }
         }
 
-        let vector_repetition = (0.5 / constant_angle_count).min(1.0).powi(2);
+        let vector_repetition = pow((0.5 / constant_angle_count).min(1.0), 2);
 
         let stack_factor = smootherstep(
             curr.lazy_jump_dist,
@@ -195,14 +200,22 @@ impl SnapAimEvaluator {
             f64::from(OsuDifficultyObject::NORMALIZED_DIAMETER),
         );
 
-        let angle_diff_adjusted =
-            (2.0 * 45.0_f64.to_radians().min((curr_angle - last_angle).abs() * stack_factor)).cos();
+        let angle_diff_adjusted = (2.0
+            * 45.0_f64
+                .to_radians()
+                .min((curr_angle - last_angle).abs() * stack_factor))
+        .cos();
 
-        let base_nerf =
-            1.0 - MAXIMUM_REPETITION_NERF * Self::calc_angle_acuteness(last_angle) * angle_diff_adjusted;
+        let base_nerf = 1.0
+            - MAXIMUM_REPETITION_NERF
+                * Self::calc_angle_acuteness(last_angle)
+                * angle_diff_adjusted;
 
-        (base_nerf + (1.0 - base_nerf) * vector_repetition * MAXIMUM_VECTOR_INFLUENCE * stack_factor)
-            .powi(2)
+        pow(
+            base_nerf
+                + (1.0 - base_nerf) * vector_repetition * MAXIMUM_VECTOR_INFLUENCE * stack_factor,
+            2,
+        )
     }
 
     fn calc_angle_wideness(angle: f64) -> f64 {

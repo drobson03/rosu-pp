@@ -251,6 +251,27 @@ impl BeatmapAttributes {
         }
     }
 
+    /// The `TimePreempt` of osu!standard and osu!catch hit objects.
+    ///
+    /// As opposed to the AR hit window, this does *not* consider the clock rate
+    /// and is truncated to whole milliseconds.
+    pub(crate) fn time_preempt(&self) -> f64 {
+        let preempt = match self.difficulty.ar {
+            // The clock rate is applied to objects but the fixed value already
+            // accounts for it so it needs to be reverted here.
+            BeatmapAttribute::Fixed(fixed) => {
+                let preempt = hit_windows::AR.difficulty_range(f64::from(fixed)) * self.clock_rate;
+
+                // Rounding to a f32 avoids that inaccuracies push the value
+                // slightly below the next integer.
+                f64::from(preempt as f32)
+            }
+            ar => hit_windows::AR.difficulty_range(f64::from(ar.get_raw())),
+        };
+
+        preempt.trunc()
+    }
+
     /// Convert [`BeatmapAttributes`] into [`AdjustedBeatmapAttributes`] by
     /// applying the clock rate to the attribute values.
     pub fn apply_clock_rate(&self) -> AdjustedBeatmapAttributes {

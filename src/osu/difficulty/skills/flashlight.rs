@@ -5,7 +5,10 @@ use crate::{
         skills::{StrainSkill, strain_decay},
     },
     osu::difficulty::{evaluators::FlashlightEvaluator, object::OsuDifficultyObject},
-    util::{difficulty::reverse_lerp, traits::IEnumerable},
+    util::{
+        difficulty::{pow, reverse_lerp},
+        traits::IEnumerable,
+    },
 };
 
 define_skill! {
@@ -17,10 +20,13 @@ define_skill! {
         has_ap: bool,
         attraction_strength: Option<f64>,
         deflate_start_scale: Option<f64>,
+        // Object count of the full map, even if only a part of its objects is
+        // processed.
+        total_objects: usize,
         evaluator: FlashlightEvaluator,
     }
 
-    pub fn new(mods: &GameMods, radius: f64) -> Self {
+    pub fn new(mods: &GameMods, radius: f64, object_count: usize) -> Self {
         let scaling_factor = 52.0 / radius;
         let has_hd = mods.hd();
         let hd_fades_objects = has_hd && !mods.hd_only_fade_approach_circles().unwrap_or(false);
@@ -33,6 +39,7 @@ define_skill! {
             has_ap: mods.ap(),
             attraction_strength: mods.attraction_strength(),
             deflate_start_scale: mods.deflate_start_scale(),
+            total_objects: object_count,
             evaluator: FlashlightEvaluator::new(scaling_factor, has_hd, hd_fades_objects),
         }
     }
@@ -98,7 +105,7 @@ impl Flashlight {
             diff *= 0.4;
         }
 
-        diff *= 0.985 + curr.overall_difficulty.max(0.0).powi(2) / 4000.0;
+        diff *= 0.985 + pow(curr.overall_difficulty.max(0.0), 2) / 4000.0;
 
         diff
     }
@@ -111,13 +118,14 @@ impl Flashlight {
         current_strain_peaks.cs_sum()
     }
 
-    pub fn scaled_difficulty_value(&self, total_objects: u32) -> f64 {
+    pub fn scaled_difficulty_value(&self) -> f64 {
         let mut sum = self.cloned_difficulty_value();
-        let n = f64::from(total_objects);
+        let n = self.total_objects as f64;
 
+        // * Account for shorter maps having a higher ratio of 0 combo/100 combo flashlight radius.
         sum *= 0.7
             + 0.1 * (n / 200.0).min(1.0)
-            + if total_objects > 200 {
+            + if self.total_objects > 200 {
                 0.2 * ((n - 200.0) / 200.0).min(1.0)
             } else {
                 0.0
@@ -127,6 +135,6 @@ impl Flashlight {
     }
 
     pub fn difficulty_to_performance(difficulty: f64) -> f64 {
-        25.0 * difficulty.powi(2)
+        25.0 * pow(difficulty, 2)
     }
 }

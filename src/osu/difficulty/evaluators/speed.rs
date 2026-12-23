@@ -1,7 +1,7 @@
 use crate::{
     any::difficulty::object::IDifficultyObject,
     osu::difficulty::object::OsuDifficultyObject,
-    util::difficulty::{bpm_to_milliseconds, milliseconds_to_bpm},
+    util::difficulty::{bpm_to_milliseconds, milliseconds_to_bpm, pow},
 };
 
 pub struct SpeedEvaluator;
@@ -27,9 +27,11 @@ impl SpeedEvaluator {
         let mut speed_bonus = 0.0;
         if milliseconds_to_bpm(strain_time, None) > MIN_SPEED_BONUS {
             speed_bonus = 0.75
-                * ((bpm_to_milliseconds(MIN_SPEED_BONUS, None) - strain_time)
-                    / SPEED_BALANCING_FACTOR)
-                    .powi(2);
+                * pow(
+                    (bpm_to_milliseconds(MIN_SPEED_BONUS, None) - strain_time)
+                        / SPEED_BALANCING_FACTOR,
+                    2,
+                );
         }
 
         let mut speed_diff = (1.0 + speed_bonus) * 1000.0 / strain_time;

@@ -9,7 +9,7 @@ use crate::{
         object::OsuDifficultyObject,
     },
     util::{
-        difficulty::{logistic, logistic_exp, norm},
+        difficulty::{logistic, logistic_exp, norm, pow},
         float_ext::FloatExt,
     },
 };
@@ -143,7 +143,8 @@ impl Aim {
     fn save_current_peak(&mut self, section_length: f64) {
         let peak = StrainPeak::new(self.current_section_peak, section_length);
         Self::insert_peak_sorted(&mut self.strain_peaks, peak);
-        self.total_length += peak.section_length;
+        // Notably, adding the unrounded length but subtracting the rounded one
+        self.total_length += section_length;
 
         while self.total_length > Self::MAX_STORED_LENGTH * Self::MAX_SECTION_LENGTH {
             if let Some(removed) = self.strain_peaks.pop() {
@@ -160,7 +161,9 @@ impl Aim {
         curr: &'a OsuDifficultyObject<'a>,
         objects: &'a [OsuDifficultyObject<'a>],
     ) -> f64 {
-        let prev_start_time = curr.previous(0, objects).map_or(0.0, HasStartTime::start_time);
+        let prev_start_time = curr
+            .previous(0, objects)
+            .map_or(0.0, HasStartTime::start_time);
         self.current_strain * strain_decay(time - prev_start_time, Self::STRAIN_DECAY_BASE)
     }
 
@@ -194,14 +197,12 @@ impl Aim {
         const SKILL_MULTIPLIER_AGILITY: f64 = 2.35;
         const SKILL_MULTIPLIER_FLOW: f64 = 242.0;
 
-        let snap_diff =
-            SnapAimEvaluator::evaluate_diff_of(curr, objects, self.include_sliders)
-                * SKILL_MULTIPLIER_SNAP;
+        let snap_diff = SnapAimEvaluator::evaluate_diff_of(curr, objects, self.include_sliders)
+            * SKILL_MULTIPLIER_SNAP;
         let agility_diff =
             AgilityEvaluator::evaluate_diff_of(curr, objects) * SKILL_MULTIPLIER_AGILITY;
-        let flow_diff =
-            FlowAimEvaluator::evaluate_diff_of(curr, objects, self.include_sliders)
-                * SKILL_MULTIPLIER_FLOW;
+        let flow_diff = FlowAimEvaluator::evaluate_diff_of(curr, objects, self.include_sliders)
+            * SKILL_MULTIPLIER_FLOW;
 
         let mut total_diff = self.calculate_total_value(snap_diff, agility_diff, flow_diff);
 
@@ -209,7 +210,7 @@ impl Aim {
             total_diff *= 1.0 - strength;
         }
 
-        total_diff *= 0.985 + curr.overall_difficulty.max(0.0).powi(2) / 4000.0;
+        total_diff *= 0.985 + pow(curr.overall_difficulty.max(0.0), 2) / 4000.0;
 
         total_diff
     }
@@ -267,7 +268,7 @@ impl Aim {
         peaks
     }
 
-    pub fn into_current_strain_peak_values(self) -> Vec<f64> {
+    pub fn into_object_difficulties(self) -> Vec<f64> {
         self.object_difficulties
     }
 
@@ -359,8 +360,7 @@ impl Aim {
         for strain in reduced.iter() {
             let start_time = acc_time;
             let end_time = acc_time + strain.section_length / Self::MAX_SECTION_LENGTH;
-            let weight =
-                Self::DECAY_WEIGHT.powf(start_time) - Self::DECAY_WEIGHT.powf(end_time);
+            let weight = Self::DECAY_WEIGHT.powf(start_time) - Self::DECAY_WEIGHT.powf(end_time);
             difficulty += strain.value * weight;
             acc_time = end_time;
         }
@@ -369,6 +369,6 @@ impl Aim {
     }
 
     pub fn difficulty_to_performance(difficulty: f64) -> f64 {
-        4.0 * difficulty.powi(3)
+        4.0 * pow(difficulty, 3)
     }
 }

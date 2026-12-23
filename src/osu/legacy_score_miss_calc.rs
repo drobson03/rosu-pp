@@ -3,6 +3,7 @@ use std::cmp;
 use crate::{
     GameMods,
     osu::{OsuDifficultyAttributes, OsuScoreState},
+    util::difficulty::pow,
 };
 
 pub struct OsuLegacyScoreMissCalculator<'a> {
@@ -34,7 +35,7 @@ impl<'a> OsuLegacyScoreMissCalculator<'a> {
             return 0.0;
         }
 
-        let Some(legacy_total_score) = state.legacy_total_score else {
+        let Some(legacy_total_score) = state.legacy_total_score.filter(|&score| score != 0) else {
             return 0.0;
         };
 
@@ -140,7 +141,7 @@ impl<'a> OsuLegacyScoreMissCalculator<'a> {
         // * If sliders in the map are hard - it's likely for player to drop sliderends
         // * If map has easy sliders - it's more likely for player to sliderbreak
         let likely_missed_sliderend_portion =
-            0.04 + 0.06 * attrs.aim_top_weighted_slider_factor.min(1.0).powi(2);
+            0.04 + 0.06 * pow(attrs.aim_top_weighted_slider_factor.min(1.0), 2);
 
         // * Consider that full combo is maximum combo minus dropped slider tails since they don't contribute to combo but also don't break it
         // * In classic scores we can't know the amount of dropped sliders so we estimate it

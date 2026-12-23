@@ -2,7 +2,7 @@ use crate::{
     GameMods,
     taiko::{TaikoDifficultyAttributes, TaikoPerformanceAttributes, TaikoScoreState},
     util::{
-        difficulty::{erf, erf_inv, logistic, reverse_lerp},
+        difficulty::{erf, erf_inv, logistic, pow, reverse_lerp},
         float_ext::FloatExt,
     },
 };
@@ -93,13 +93,13 @@ impl TaikoPerformanceCalculator<'_> {
                 estimated_unstable_rate,
                 (rhythm_expected_unstable_rate + rhythm_maximum_unstable_rate) / 2.0,
                 10.0 / (rhythm_maximum_unstable_rate - rhythm_expected_unstable_rate),
-                Some(0.25 * f64::powf(rhythm_factor, 3.0)),
+                Some(0.25 * pow(rhythm_factor, 3)),
             );
 
         let base_difficulty = 5.0 * f64::max(1.0, attrs.stars * rhythm_penalty / 0.11) - 4.0;
 
         let mut difficulty_value = f64::min(
-            f64::powf(base_difficulty, 3.0) / 69052.51,
+            pow(base_difficulty, 3) / 69052.51,
             f64::powf(base_difficulty, 2.25) / 1250.0,
         );
 
@@ -111,7 +111,7 @@ impl TaikoPerformanceCalculator<'_> {
 
         // * Scales miss penalty by the total difficult hits of a map, making misses more punishing on maps with less total difficulty.
         let miss_penalty = 0.97 + 0.03 * total_difficult_hits / (total_difficult_hits + 1500.0);
-        difficulty_value *= f64::powf(miss_penalty, f64::from(self.state.hitresults.misses));
+        difficulty_value *= pow(miss_penalty, self.state.hitresults.misses as i32);
 
         if self.mods.hd() {
             let mut hidden_bonus = if self.attrs.is_convert { 0.025 } else { 0.1 };
@@ -165,9 +165,8 @@ impl TaikoPerformanceCalculator<'_> {
         let mut accuracy_value = 470.0 * f64::powf(0.9885, estimated_unstable_rate);
 
         // * Scales up the bonus for lower unstable rate as star rating increases.
-        accuracy_value *= 1.0
-            + f64::powf(50.0 / estimated_unstable_rate, 2.0) * f64::powf(self.attrs.stars, 2.8)
-                / 600.0;
+        accuracy_value *=
+            1.0 + pow(50.0 / estimated_unstable_rate, 2) * f64::powf(self.attrs.stars, 2.8) / 600.0;
 
         if self.mods.hd() && !self.attrs.is_convert {
             accuracy_value *= 1.075;

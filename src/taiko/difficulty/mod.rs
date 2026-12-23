@@ -17,7 +17,7 @@ use crate::{
         object::TaikoObject,
     },
     util::{
-        difficulty::{norm, reverse_lerp},
+        difficulty::{norm, pow, reverse_lerp},
         traits::IOrderedEnumerable,
     },
 };
@@ -36,7 +36,7 @@ mod utils;
 
 #[expect(clippy::unreadable_literal, reason = "staying in-sync with lazer")]
 const DIFFICULTY_MULTIPLIER: f64 = 0.084375;
-const RHYTHM_SKILL_MULTIPLIER: f64 = 0.75 * DIFFICULTY_MULTIPLIER;
+const RHYTHM_SKILL_MULTIPLIER: f64 = 0.770 * DIFFICULTY_MULTIPLIER;
 const READING_SKILL_MULTIPLIER: f64 = 0.100 * DIFFICULTY_MULTIPLIER;
 const COLOR_SKILL_MULTIPLIER: f64 = 0.375 * DIFFICULTY_MULTIPLIER;
 const STAMINA_SKILL_MULTIPLIER: f64 = 0.445 * DIFFICULTY_MULTIPLIER;
@@ -71,6 +71,15 @@ fn calculate_difficulty(difficulty: &Difficulty, map: &Beatmap) -> TaikoDifficul
 
     let great_hit_window = hit_windows.od_great.unwrap_or(0.0);
     let ok_hit_window = hit_windows.od_ok.unwrap_or(0.0);
+
+    if map.hit_objects.is_empty() || difficulty.get_passed_objects() == 0 {
+        return TaikoDifficultyAttributes {
+            great_hit_window,
+            ok_hit_window,
+            is_convert: map.is_convert,
+            ..Default::default()
+        };
+    }
 
     let DifficultyValues { skills, max_combo } =
         DifficultyValues::calculate(difficulty, map, great_hit_window);
@@ -336,10 +345,10 @@ impl DifficultyValues {
         let stamina_skill = stamina_difficulty_value * STAMINA_SKILL_MULTIPLIER;
         let mono_stamina_rating =
             single_color_stamina.into_difficulty_value() * STAMINA_SKILL_MULTIPLIER;
-        let mono_stamina_factor = if stamina_skill.abs() >= f64::EPSILON {
-            (mono_stamina_rating / stamina_skill).powf(5.0)
-        } else {
+        let mono_stamina_factor = if stamina_skill == 0.0 {
             1.0
+        } else {
+            pow(mono_stamina_rating / stamina_skill, 5)
         };
 
         let stamina_difficult_strains =

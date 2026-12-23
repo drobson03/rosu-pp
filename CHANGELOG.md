@@ -1,3 +1,51 @@
+# Unreleased
+
+Updated all modes' difficulty and performance calculation. See osu!'s newspost for more info: <https://osu.ppy.sh/home/news/2026-07-03-performance-points-star-rating-updates>
+
+### Breaking
+
+- Added the field `OsuDifficultyAttributes::reading` and
+  `OsuDifficultyAttributes::reading_difficult_note_count`
+- Added the field `OsuPerformanceAttributes::pp_reading`
+- Added the field `OsuStrains::reading`
+- The lists `aim`, `aim_no_sliders`, `speed`, and `reading` of `OsuStrains` no
+  longer contain strain peaks of 400ms sections. Instead, they contain one value
+  per hit object, excluding the first one. `OsuStrains::SECTION_LEN` and
+  `Strains::section_len` only apply to `OsuStrains::flashlight`, which is now
+  empty if the flashlight mod is not enabled.
+- The hitresult generator `Fast` now generates the same hitresults for taiko,
+  catch, and mania as osu-tools does. For taiko and catch scores with misses,
+  that means the given accuracy only applies to objects that were not missed.
+  The default generator `Closest` did not change.
+- `passed_objects` no longer affects
+  `OsuDifficultyAttributes::legacy_score_base_multiplier`, i.e. it is always
+  based on the full map without mods.
+
+### Fixed
+
+- Mods:
+  - WindUp, WindDown, and AdaptiveSpeed now use their initial rate as clock rate
+  - Magnetised and Deflate are no longer ignored if their settings are not
+    specified
+  - Mirror is no longer ignored for `GameModsIntermode`
+  - DualStages / KeyCoop now doubles the columns of osu!mania converts
+  - Invert, HoldOff, and Mirror (osu!catch) now match osu!
+- Parsing:
+  - Positions of hit objects are clamped to the range 0 to 512 and spinners are
+    always centered
+  - Maps with file format v128 or later keep fractional coordinates and use
+    lazer's rules for slider paths
+- osu!: Stacking, the approach time, and the difficulty values used for legacy
+  scores are truncated and rounded in the same way as in osu!
+- osu!: Relax scores on maps with OD 0 or less use the correct multipliers
+- osu!: A `legacy_total_score` of 0 is no longer used to estimate misses
+- osu!taiko: Fixed gradual calculation for maps that start with drum rolls or
+  swells
+- osu!catch: Scores without combo now give 0pp and banana showers with
+  fractional times consume the same amount of random numbers as in osu!
+- osu!mania: Spinners in osu!mania maps are converted to notes or holds and key
+  counts are rounded and limited in the same way as in osu!
+
 # v4.0.1 (2026-04-12)
 
 Fixed a bug about legacy score miss approximation

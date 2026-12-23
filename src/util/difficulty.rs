@@ -28,6 +28,11 @@ pub fn logistic_exp(exp: f64, max_value: Option<f64>) -> f64 {
     max_value.unwrap_or(1.0) / (1.0 + f64::exp(exp))
 }
 
+/// Same as lazer's `DiffUtils.Pow(double, int)`.
+///
+/// Multiplying small exponents out is not only faster but its result can also
+/// differ in the last bit from [`f64::powi`] and [`f64::powf`].
+#[inline]
 pub fn pow(x: f64, exponent: i32) -> f64 {
     match exponent {
         0 => 1.0,
@@ -42,15 +47,17 @@ pub fn pow(x: f64, exponent: i32) -> f64 {
 }
 
 pub fn norm<const N: usize>(p: f64, values: [f64; N]) -> f64 {
-    values
-        .into_iter()
-        .map(|x| f64::powf(x, p))
-        .sum::<f64>()
-        .powf(p.recip())
+    let mut sum = 0.0;
+
+    for x in values {
+        sum += f64::powf(x, p);
+    }
+
+    f64::powf(sum, 1.0 / p)
 }
 
 pub fn bell_curve(x: f64, mean: f64, width: f64, multiplier: Option<f64>) -> f64 {
-    multiplier.unwrap_or(1.0) * f64::exp(E * -(f64::powf(x - mean, 2.0) / f64::powf(width, 2.0)))
+    multiplier.unwrap_or(1.0) * f64::exp(E * -(pow(x - mean, 2) / pow(width, 2)))
 }
 
 #[allow(dead_code)]
@@ -148,7 +155,7 @@ pub fn erf_inv(mut x: f64) -> f64 {
 
     // * Correction reduces max error from -0.005 to -0.00045.
     let c = if x >= 0.85 {
-        f64::powf((x - 0.85) / 0.293, 8.0)
+        pow((x - 0.85) / 0.293, 8)
     } else {
         0.0
     };

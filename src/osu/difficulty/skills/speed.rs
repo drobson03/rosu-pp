@@ -55,8 +55,9 @@ impl Speed {
         let decay = strain_decay(curr.adjusted_delta_time, Self::STRAIN_DECAY_BASE);
 
         self.current_strain *= decay;
-        self.current_strain +=
-            self.calculate_adjusted_difficulty(curr, objects) * (1.0 - decay) * Self::SKILL_MULTIPLIER;
+        self.current_strain += self.calculate_adjusted_difficulty(curr, objects)
+            * (1.0 - decay)
+            * Self::SKILL_MULTIPLIER;
 
         let current_rhythm = RhythmEvaluator::evaluate_diff_of(curr, objects);
         let total_strain = self.current_strain * current_rhythm;

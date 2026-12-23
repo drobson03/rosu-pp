@@ -28,8 +28,7 @@ impl Reading {
     const DECAY_EXPONENT: f64 = 0.9;
 
     pub fn new(mods: &GameMods) -> Self {
-        let has_hidden_mod =
-            mods.hd() && !mods.hd_only_fade_approach_circles().unwrap_or(false);
+        let has_hidden_mod = mods.hd() && !mods.hd_only_fade_approach_circles().unwrap_or(false);
 
         Self {
             has_hidden_mod,
@@ -61,8 +60,9 @@ impl Reading {
         let decay = strain_decay(curr.delta_time, Self::STRAIN_DECAY_BASE);
 
         self.current_strain *= decay;
-        self.current_strain +=
-            self.calculate_adjusted_difficulty(curr, objects) * (1.0 - decay) * Self::SKILL_MULTIPLIER;
+        self.current_strain += self.calculate_adjusted_difficulty(curr, objects)
+            * (1.0 - decay)
+            * Self::SKILL_MULTIPLIER;
 
         let reduced_duration = *self
             .reduced_duration

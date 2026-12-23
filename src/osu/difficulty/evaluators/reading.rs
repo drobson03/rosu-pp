@@ -28,7 +28,8 @@ impl ReadingEvaluator {
 
         let velocity = (curr.lazy_jump_dist / curr.adjusted_delta_time).max(1.0);
 
-        let current_visible_density = Self::retrieve_current_visible_object_density(curr, diff_objects);
+        let current_visible_density =
+            Self::retrieve_current_visible_object_density(curr, diff_objects);
         let past_obj_influence = Self::get_past_object_difficulty_influence(curr, diff_objects);
         let constant_angle_nerf = Self::get_constant_angle_nerf_factor(curr, diff_objects);
 
@@ -74,12 +75,17 @@ impl ReadingEvaluator {
 
         let mut future_obj_influence = current_visible_density.sqrt();
         if let Some(next) = next_obj {
-            future_obj_influence *=
-                smootherstep(next.lazy_jump_dist, 15.0, Self::DISTANCE_INFLUENCE_THRESHOLD);
+            future_obj_influence *= smootherstep(
+                next.lazy_jump_dist,
+                15.0,
+                Self::DISTANCE_INFLUENCE_THRESHOLD,
+            );
         }
 
-        let mut note_density_diff =
-            (past_obj_influence + future_obj_influence).powf(1.7) * 0.4 * constant_angle_nerf * velocity;
+        let mut note_density_diff = (past_obj_influence + future_obj_influence).powf(1.7)
+            * 0.4
+            * constant_angle_nerf
+            * velocity;
 
         note_density_diff = (note_density_diff - DENSITY_DIFFICULTY_BASE).max(0.0);
         note_density_diff = note_density_diff.powf(0.45) * DENSITY_MULTIPLIER;
@@ -87,18 +93,14 @@ impl ReadingEvaluator {
         note_density_diff
     }
 
-    fn calculate_preempt_difficulty(
-        velocity: f64,
-        constant_angle_nerf: f64,
-        preempt: f64,
-    ) -> f64 {
+    fn calculate_preempt_difficulty(velocity: f64, constant_angle_nerf: f64, preempt: f64) -> f64 {
         const PREEMPT_BALANCING_FACTOR: f64 = 140_000.0;
         const PREEMPT_STARTING_POINT: f64 = 500.0;
 
-        let preempt_diff = ((PREEMPT_STARTING_POINT - preempt + (preempt - PREEMPT_STARTING_POINT).abs())
-            / 2.0)
-            .powf(2.5)
-            / PREEMPT_BALANCING_FACTOR;
+        let preempt_diff =
+            ((PREEMPT_STARTING_POINT - preempt + (preempt - PREEMPT_STARTING_POINT).abs()) / 2.0)
+                .powf(2.5)
+                / PREEMPT_BALANCING_FACTOR;
 
         preempt_diff * constant_angle_nerf * velocity
     }
@@ -149,8 +151,11 @@ impl ReadingEvaluator {
             }
 
             let mut loop_diff = curr.opacity_at(loop_obj.base.start_time, false);
-            loop_diff *=
-                smootherstep(loop_obj.lazy_jump_dist, 15.0, Self::DISTANCE_INFLUENCE_THRESHOLD);
+            loop_diff *= smootherstep(
+                loop_obj.lazy_jump_dist,
+                15.0,
+                Self::DISTANCE_INFLUENCE_THRESHOLD,
+            );
 
             let time_between = curr.start_time - loop_obj.start_time;
             loop_diff *= Self::get_time_nerf_factor(time_between);
@@ -176,8 +181,8 @@ impl ReadingEvaluator {
             }
 
             let time_between = hit_obj.start_time - curr.start_time;
-            visible_count +=
-                hit_obj.opacity_at(curr.base.start_time, false) * Self::get_time_nerf_factor(time_between);
+            visible_count += hit_obj.opacity_at(curr.base.start_time, false)
+                * Self::get_time_nerf_factor(time_between);
 
             next_idx += 1;
         }
@@ -236,10 +241,12 @@ impl ReadingEvaluator {
                     f64::from(OsuDifficultyObject::NORMALIZED_RADIUS),
                 );
 
-                constant_angle_count +=
-                    (3.0 * 30.0_f64.to_radians().min(angle_diff.min(angle_diff_alt) * stack_factor))
-                        .cos()
-                        * long_interval_factor;
+                constant_angle_count += (3.0
+                    * 30.0_f64
+                        .to_radians()
+                        .min(angle_diff.min(angle_diff_alt) * stack_factor))
+                .cos()
+                    * long_interval_factor;
             }
 
             current_time_gap = curr.start_time - loop_obj.start_time;

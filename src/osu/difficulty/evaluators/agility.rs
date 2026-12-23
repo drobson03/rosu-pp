@@ -1,6 +1,5 @@
 use crate::{
-    any::difficulty::object::IDifficultyObject,
-    osu::difficulty::object::OsuDifficultyObject,
+    any::difficulty::object::IDifficultyObject, osu::difficulty::object::OsuDifficultyObject,
 };
 
 pub struct AgilityEvaluator;

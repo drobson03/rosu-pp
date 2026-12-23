@@ -1,10 +1,6 @@
 pub use self::{
-    agility::AgilityEvaluator,
-    flashlight::FlashlightEvaluator,
-    flow_aim::FlowAimEvaluator,
-    reading::ReadingEvaluator,
-    rhythm::RhythmEvaluator,
-    snap_aim::SnapAimEvaluator,
+    agility::AgilityEvaluator, flashlight::FlashlightEvaluator, flow_aim::FlowAimEvaluator,
+    reading::ReadingEvaluator, rhythm::RhythmEvaluator, snap_aim::SnapAimEvaluator,
     speed::SpeedEvaluator,
 };
 

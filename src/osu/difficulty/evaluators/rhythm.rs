@@ -58,7 +58,8 @@ impl RhythmEvaluator {
                 continue;
             }
 
-            let time_decay = (HISTORY_TIME_MAX - (curr.start_time - curr_obj.start_time)) / HISTORY_TIME_MAX;
+            let time_decay =
+                (HISTORY_TIME_MAX - (curr.start_time - curr_obj.start_time)) / HISTORY_TIME_MAX;
             let note_decay = (historical_note_count - i) as f64 / historical_note_count as f64;
             let curr_historical_decay = note_decay.min(time_decay);
 
@@ -75,8 +76,9 @@ impl RhythmEvaluator {
 
             let delta_diff_ratio = prev_delta.max(curr_delta) / prev_delta.min(curr_delta);
             let diff_multiplier = (2.0 - delta_diff_ratio / 8.0).clamp(0.0, 1.0);
-            let window_penalty =
-                ((delta_diff - delta_difference_epsilon) / delta_difference_epsilon).clamp(0.0, 1.0);
+            let window_penalty = ((delta_diff - delta_difference_epsilon)
+                / delta_difference_epsilon)
+                .clamp(0.0, 1.0);
 
             let mut effective_diff =
                 Self::get_effective_difficulty(delta_diff_ratio) * window_penalty * diff_multiplier;
@@ -110,7 +112,8 @@ impl RhythmEvaluator {
                     }
 
                     if let Some(pp) = prev_prev_obj
-                        && pp.delta_time.max(DELTA_MIN_VALUE) > prev_delta + delta_difference_epsilon
+                        && pp.delta_time.max(DELTA_MIN_VALUE)
+                            > prev_delta + delta_difference_epsilon
                         && prev_delta > curr_delta + delta_difference_epsilon
                     {
                         effective_diff *= 0.125;
@@ -132,8 +135,7 @@ impl RhythmEvaluator {
                                 existing.occurrences += 1;
                             }
 
-                            let power =
-                                logistic(f64::from(island.delta), 58.33, 0.24, Some(2.75));
+                            let power = logistic(f64::from(island.delta), 58.33, 0.24, Some(2.75));
                             let occ = f64::from(existing.occurrences);
                             effective_diff *= (3.0 / occ).min((1.0 / occ).powf(power));
 
@@ -146,7 +148,8 @@ impl RhythmEvaluator {
                         islands.push(island);
                     }
 
-                    effective_diff *= 1.0 - prev_obj.calculate_double_tap_feasibility(Some(curr_obj)) * 0.75;
+                    effective_diff *=
+                        1.0 - prev_obj.calculate_double_tap_feasibility(Some(curr_obj)) * 0.75;
 
                     if island.delta_count > 1 {
                         rhythm_complexity_sum +=

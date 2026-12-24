@@ -46,11 +46,13 @@ impl HitResultGenerator<Taiko> for Fast {
                     };
                 }
 
-                // acc = (2*n300 + n100) / (2*total_hits)
-                // Simplify by multiplying by total_hits:
-                // acc * (2*total_hits) = 2*n300 + n100
+                // Let Great=2, Good=1. The accuracy only applies to hits that
+                // are not misses, just like in osu-tools.
+                // acc = (2*n300 + n100) / (2*remain)
+                // Simplify by multiplying by 2*remain:
+                // acc * (2*remain) = 2*n300 + n100
 
-                let target_total = f64::round_ties_even(acc * f64::from(2 * total_hits)) as u32;
+                let target_total = f64::round_ties_even(acc * f64::from(2 * remain)) as u32;
 
                 // Start by assuming every non-miss is an n100
                 // delta is how much we need to increase from the baseline (all n100s)
@@ -193,14 +195,9 @@ mod tests {
 
         let result = <Fast as HitResultGenerator<Taiko>>::generate_hitresults(inspect);
 
-        assert_eq!(result.n300 + result.n100 + result.misses, 500);
+        assert_eq!(result.n300, 441);
+        assert_eq!(result.n100, 49);
         assert_eq!(result.misses, 10);
-
-        let actual_acc = result.accuracy();
-        assert!(
-            (actual_acc - 0.95).abs() < 0.001,
-            "Expected ~0.95, got {actual_acc}",
-        );
     }
 
     #[test]
@@ -221,14 +218,9 @@ mod tests {
 
         let result = <Fast as HitResultGenerator<Taiko>>::generate_hitresults(inspect);
 
-        assert_eq!(result.n300 + result.n100 + result.misses, 400);
+        assert_eq!(result.n300, 190);
+        assert_eq!(result.n100, 190);
         assert_eq!(result.misses, 20);
-
-        let actual_acc = result.accuracy();
-        assert!(
-            (actual_acc - 0.75).abs() < 0.001,
-            "Expected ~0.75, got {actual_acc}",
-        );
     }
 
     #[test]
@@ -249,16 +241,9 @@ mod tests {
 
         let result = <Fast as HitResultGenerator<Taiko>>::generate_hitresults(inspect);
 
-        assert_eq!(result.n300 + result.n100 + result.misses, 300);
+        assert_eq!(result.n300, 50);
+        assert_eq!(result.n100, 200);
         assert_eq!(result.misses, 50);
-        // At 60% accuracy, we should have more n100s than n300s
-        assert!(result.n100 > 0);
-
-        let actual_acc = result.accuracy();
-        assert!(
-            (actual_acc - 0.60).abs() < 0.002,
-            "Expected ~0.60, got {actual_acc}",
-        );
     }
 
     #[test]
@@ -382,9 +367,15 @@ mod tests {
 
     #[test]
     fn test_accuracy_calculation_consistency() {
-        // Verify that the Fast algorithm produces results that match the accuracy formula
-        // Note: With 5 misses out of 100, max accuracy is (2*95)/(2*100) = 0.95
-        for acc in [0.55, 0.65, 0.75, 0.85, 0.90, 0.93] {
+        // Verify that the Fast algorithm produces the same hitresults as osu-tools
+        for (acc, n300, n100) in [
+            (0.55, 10, 85),
+            (0.65, 29, 66),
+            (0.75, 47, 48),
+            (0.85, 67, 28),
+            (0.90, 76, 19),
+            (0.93, 82, 13),
+        ] {
             let inspect = InspectTaikoPerformance {
                 attrs: &TaikoDifficultyAttributes {
                     max_combo: 100,
@@ -400,14 +391,10 @@ mod tests {
             };
 
             let result = <Fast as HitResultGenerator<Taiko>>::generate_hitresults(inspect);
-            let actual_acc = result.accuracy();
 
-            assert!(
-                (actual_acc - acc).abs() < 0.002,
-                "For target acc {acc}, got {actual_acc} (n300={}, n100={})",
-                result.n300,
-                result.n100
-            );
+            assert_eq!(result.n300, n300, "acc={acc}");
+            assert_eq!(result.n100, n100, "acc={acc}");
+            assert_eq!(result.misses, 5, "acc={acc}");
         }
     }
 
@@ -429,13 +416,8 @@ mod tests {
 
         let result = <Fast as HitResultGenerator<Taiko>>::generate_hitresults(inspect);
 
-        assert_eq!(result.n300 + result.n100 + result.misses, 10);
+        assert_eq!(result.n300, 5);
+        assert_eq!(result.n100, 4);
         assert_eq!(result.misses, 1);
-
-        let actual_acc = result.accuracy();
-        assert!(
-            (actual_acc - 0.80).abs() < 0.02,
-            "Expected ~0.80, got {actual_acc}",
-        );
     }
 }

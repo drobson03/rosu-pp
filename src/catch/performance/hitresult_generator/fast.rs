@@ -9,8 +9,11 @@ use crate::{
 };
 
 impl HitResultGenerator<Catch> for Fast {
+    /// Just like in osu-tools, the accuracy only applies to objects that are not
+    /// misses i.e. the accuracy of the result will be lower than the specified
+    /// accuracy if there are misses.
     fn generate_hitresults(inspect: InspectCatchPerformance<'_>) -> CatchHitResults {
-        let relevant_objects = inspect.total_objects();
+        let relevant_objects = inspect.total_objects() - inspect.misses();
 
         generate_hitresults(inspect, relevant_objects)
     }
@@ -370,12 +373,11 @@ mod tests {
         assert_eq!(result.total_hits(), N_FRUITS + N_DROPLETS + N_TINY_DROPLETS);
         assert_eq!(result.misses, MISSES);
 
-        // Verify accuracy
-        let actual_acc = result.accuracy();
-        assert!(
-            (actual_acc - ACC).abs() < 0.01,
-            "Expected ~{ACC}, got {actual_acc}"
-        );
+        // osu-tools: tiny_droplets = round(0.95 * 215) - 80 - 35
+        assert_eq!(result.fruits, 80);
+        assert_eq!(result.droplets, 35);
+        assert_eq!(result.tiny_droplets, 89);
+        assert_eq!(result.tiny_droplet_misses, 11);
     }
 
     #[test]
@@ -408,11 +410,11 @@ mod tests {
         assert_eq!(result.total_hits(), N_FRUITS + N_DROPLETS + N_TINY_DROPLETS);
         assert_eq!(result.misses, MISSES);
 
-        let actual_acc = result.accuracy();
-        assert!(
-            (actual_acc - ACC).abs() < 0.01,
-            "Expected ~{ACC}, got {actual_acc}"
-        );
+        // osu-tools: tiny_droplets = round(0.85 * 230) - 60 - 20
+        assert_eq!(result.fruits, 60);
+        assert_eq!(result.droplets, 20);
+        assert_eq!(result.tiny_droplets, 116);
+        assert_eq!(result.tiny_droplet_misses, 34);
     }
 
     #[test]
@@ -529,17 +531,11 @@ mod tests {
         assert_eq!(result.total_hits(), N_FRUITS + N_DROPLETS + N_TINY_DROPLETS);
         assert_eq!(result.misses, MISSES);
 
-        // With 60% acc on 105 objects, we need 63 catches
-        // We have 10 fruit/droplet misses, so max fruit+droplet = 35
-        // But we only need 63 total catches
-        let catches = result.fruits + result.droplets + result.tiny_droplets;
-        assert_eq!(catches, 63);
-
-        let actual_acc = result.accuracy();
-        assert!(
-            (actual_acc - ACC).abs() < 0.01,
-            "Expected ~{ACC}, got {actual_acc}"
-        );
+        // osu-tools: tiny_droplets = round(0.6 * 95) - 30 - 5
+        assert_eq!(result.fruits, 30);
+        assert_eq!(result.droplets, 5);
+        assert_eq!(result.tiny_droplets, 22);
+        assert_eq!(result.tiny_droplet_misses, 38);
     }
 
     #[test]

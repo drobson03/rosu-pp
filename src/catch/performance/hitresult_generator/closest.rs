@@ -1,14 +1,15 @@
 use crate::{
-    any::{
-        HitResultGenerator,
-        hitresult_generator::{Closest, Fast},
-    },
+    any::{HitResultGenerator, hitresult_generator::Closest},
     catch::{Catch, CatchHitResults, performance::inspect::InspectCatchPerformance},
 };
 
+use super::fast::generate_hitresults;
+
 impl HitResultGenerator<Catch> for Closest {
     fn generate_hitresults(inspect: InspectCatchPerformance) -> CatchHitResults {
-        <Fast as HitResultGenerator<Catch>>::generate_hitresults(inspect)
+        let relevant_objects = inspect.total_objects();
+
+        generate_hitresults(inspect, relevant_objects)
     }
 }
 

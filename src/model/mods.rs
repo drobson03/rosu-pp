@@ -269,26 +269,46 @@ impl GameMods {
             .map(|seed| seed as i32)
     }
 
+    /// The attraction strength if the Magnetised mod is enabled.
     pub(crate) fn attraction_strength(&self) -> Option<f64> {
-        let Self::Lazer(mods) = self else { return None };
+        const DEFAULT: f64 = 0.5;
 
         // Magnetised is always applied when present; osu! defaults the
         // attraction strength to 0.5 when the setting was not changed.
-        mods.iter().find_map(|m| match m {
-            GameMod::MagnetisedOsu(mg) => Some(mg.attraction_strength.unwrap_or(0.5)),
-            _ => None,
-        })
+        match self {
+            Self::Lazer(mods) => mods.iter().find_map(|m| match m {
+                // The value is stored as f32 in osu!
+                GameMod::MagnetisedOsu(mg) => Some(
+                    mg.attraction_strength
+                        .map_or(DEFAULT, |strength| f64::from(strength as f32)),
+                ),
+                _ => None,
+            }),
+            Self::Intermode(mods) => mods
+                .contains(GameModIntermode::Magnetised)
+                .then_some(DEFAULT),
+            Self::Legacy(_) => None,
+        }
     }
 
+    /// The initial scale if the Deflate mod is enabled.
     pub(crate) fn deflate_start_scale(&self) -> Option<f64> {
-        let Self::Lazer(mods) = self else { return None };
+        const DEFAULT: f64 = 2.0;
 
         // Deflate is always applied when present; osu! defaults the start
         // scale to 2 when the setting was not changed.
-        mods.iter().find_map(|m| match m {
-            GameMod::DeflateOsu(df) => Some(df.start_scale.unwrap_or(2.0)),
-            _ => None,
-        })
+        match self {
+            Self::Lazer(mods) => mods.iter().find_map(|m| match m {
+                // The value is stored as f32 in osu!
+                GameMod::DeflateOsu(df) => Some(
+                    df.start_scale
+                        .map_or(DEFAULT, |scale| f64::from(scale as f32)),
+                ),
+                _ => None,
+            }),
+            Self::Intermode(mods) => mods.contains(GameModIntermode::Deflate).then_some(DEFAULT),
+            Self::Legacy(_) => None,
+        }
     }
 
     pub(crate) fn hd_only_fade_approach_circles(&self) -> Option<bool> {

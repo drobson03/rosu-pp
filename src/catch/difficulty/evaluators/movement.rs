@@ -57,7 +57,7 @@ impl MovementEvaluator {
         }
 
         // * Linear spacing nerf.
-        let mut linear_spacing_count: f64 = 0.0;
+        let mut linear_spacing_count = 0;
 
         for i in 0..10 {
             let Some(catch_prev_obj) = curr.previous(i, diff_objects) else {
@@ -83,10 +83,10 @@ impl MovementEvaluator {
                 break;
             }
 
-            linear_spacing_count += 1.0;
+            linear_spacing_count += 1;
         }
 
-        distance_addition *= f64::powf(0.7, linear_spacing_count);
+        distance_addition *= diff_utils::pow(0.7, linear_spacing_count);
 
         // * Bonus for edge dashes.
         if curr.last_object.dist_to_hyper_dash <= 20.0 {

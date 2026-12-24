@@ -794,6 +794,23 @@ mod test {
     }
 
     #[test]
+    fn legacy_total_score_zero() {
+        let perf = OsuPerformance::from(attrs())
+            .lazer(false)
+            .combo(300)
+            .n100(27);
+
+        let without = perf.clone().calculate().unwrap();
+        let zero = perf.clone().legacy_total_score(0).calculate().unwrap();
+        let one = perf.legacy_total_score(1).calculate().unwrap();
+
+        // osu! only considers scores above 0
+        assert_eq!(zero, without);
+        assert!(zero.score_based_estimated_miss_count.is_none());
+        assert!(one.score_based_estimated_miss_count.is_some());
+    }
+
+    #[test]
     fn create() {
         let mut map = beatmap();
 

@@ -63,9 +63,10 @@ impl OsuPerformanceCalculator<'_> {
 
         let combo_based_estimated_miss_count = self.calculate_combo_based_estimated_miss_count();
         let mut score_based_estimated_miss_count = None;
+        let has_legacy_total_score = state.legacy_total_score.is_some_and(|score| score > 0);
 
         let mut effective_miss_count =
-            if using_classic_slider_acc && !self.mods.sv2() && state.legacy_total_score.is_some() {
+            if using_classic_slider_acc && !self.mods.sv2() && has_legacy_total_score {
                 let legacy_score_miss_calc =
                     OsuLegacyScoreMissCalculator::new(state, acc, mods, attrs);
 
@@ -304,7 +305,7 @@ impl OsuPerformanceCalculator<'_> {
         // * of the calculation we focus on hitting the timing hit window.
         let mut amount_hit_objects_with_acc = self.attrs.n_circles;
 
-        if !self.using_classic_slider_acc {
+        if !self.using_classic_slider_acc || self.mods.sv2() {
             amount_hit_objects_with_acc += self.attrs.n_sliders;
         }
 

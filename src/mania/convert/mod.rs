@@ -68,6 +68,10 @@ pub fn convert(map: &mut Beatmap, mods: &GameMods) {
 
     map.cs = target_columns(map, mods);
 
+    if mods.dual_stages() {
+        map.cs *= 2.0;
+    }
+
     let mut prev_note_times = LimitedQueue::<f64, MAX_NOTES_FOR_DENSITY>::new();
     let mut density = f64::from(i32::MAX);
 

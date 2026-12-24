@@ -11,6 +11,12 @@ pub trait HitResultGenerator<M: InspectablePerformance> {
 /// [`HitResultGenerator`] whose result is generated as fast as possible.
 ///
 /// This generator prioritizes performance over accuracy.
+///
+/// For taiko, catch, and mania it generates the same hitresults as osu-tools'
+/// `simulate` command. Note that osu-tools applies the accuracy of taiko and
+/// catch scores only to the objects that are not misses. Hence, if there are
+/// misses, the accuracy of the result is lower than the given accuracy. Use
+/// [`Closest`] if the result should match the accuracy including misses.
 pub struct Fast;
 
 /// [`HitResultGenerator`] whose result is the closest to the target accuracy.

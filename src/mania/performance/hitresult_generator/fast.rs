@@ -129,11 +129,10 @@ impl HitResultGenerator<Mania> for Fast {
             + 20 * prelim_100
             + 10 * prelim_50;
 
-        let denominator = perfect_weight * total_hits;
+        // Same order of operations as in osu-tools since it affects rounding
+        let acc_total = acc * f64::from(total_hits) * f64::from(perfect_weight);
 
-        let target_total =
-            f64::round_ties_even((acc * f64::from(denominator) - f64::from(numerator)).max(0.0))
-                as u32;
+        let target_total = f64::round_ties_even((acc_total - f64::from(numerator)).max(0.0)) as u32;
 
         // Start by assuming every non-miss is an n50 (baseline)
         let baseline =

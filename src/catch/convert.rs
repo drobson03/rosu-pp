@@ -75,15 +75,17 @@ pub fn convert_objects(
         palpable_objects.extend(new_objects);
     }
 
+    palpable_objects.sort_by(|a, b| a.start_time.total_cmp(&b.start_time));
+    initialize_hyper_dash(cs, &mut palpable_objects);
+
+    // Mods are applied after the beatmap was processed, i.e. hyper dashes are
+    // based on the original positions.
     if let Reflection::Horizontal = reflection {
         for h in palpable_objects.iter_mut() {
             h.x = PLAYFIELD_WIDTH - h.x;
             h.x_offset = -h.x_offset;
         }
     }
-
-    palpable_objects.sort_by(|a, b| a.start_time.total_cmp(&b.start_time));
-    initialize_hyper_dash(cs, &mut palpable_objects);
 
     palpable_objects
 }

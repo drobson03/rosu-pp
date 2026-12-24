@@ -52,6 +52,12 @@ pub struct BeatmapState {
 }
 
 impl BeatmapState {
+    /// Whether the map was saved by lazer which, as opposed to stable, supports
+    /// fractional coordinates.
+    const fn is_lazer_format(&self) -> bool {
+        self.version >= FIRST_LAZER_VERSION
+    }
+
     fn add_pending_point<P: Pending>(&mut self, time: f64, point: P, timing_change: bool) {
         if time.not_eq(self.pending_control_points_time) {
             self.flush_pending_points();
@@ -131,24 +137,30 @@ impl BeatmapState {
         first: bool,
         offset: Pos,
     ) -> Result<(), ParseBeatmapError> {
-        fn read_point(value: &str, start_pos: Pos) -> Result<PathControlPoint, ParseBeatmapError> {
+        fn is_linear(p0: Pos, p1: Pos, p2: Pos) -> bool {
+            ((p1.y - p0.y) * (p2.x - p0.x)).eq((p1.x - p0.x) * (p2.y - p0.y))
+        }
+
+        let is_lazer_format = self.is_lazer_format();
+
+        let read_point = |value: &str, start_pos: Pos| -> Result<_, ParseBeatmapError> {
             let mut v = value
                 .split(':')
-                .map(|s| s.parse_with_limits(f64::from(MAX_COORDINATE_VALUE)));
+                .map(|s| s.parse_with_limits(MAX_COORDINATE_VALUE as f32));
 
             let (x, y) = v
                 .next()
                 .zip(v.next())
                 .ok_or(ParseBeatmapError::InvalidHitObjectLine)?;
 
-            let pos = Pos::new(x? as i32 as f32, y? as i32 as f32);
+            let mut pos = Pos::new(x?, y?);
+
+            if !is_lazer_format {
+                pos = truncate_pos(pos);
+            }
 
             Ok(PathControlPoint::new(pos - start_pos))
-        }
-
-        fn is_linear(p0: Pos, p1: Pos, p2: Pos) -> bool {
-            ((p1.y - p0.y) * (p2.x - p0.x)).eq((p1.x - p0.x) * (p2.y - p0.y))
-        }
+        };
 
         let mut path_type = points
             .first()
@@ -176,7 +188,12 @@ impl BeatmapState {
             self.vertices.push(read_point(end_point, offset)?);
         }
 
-        if path_type == PathType::PERFECT_CURVE {
+        // Lazer supports perfect curves with less than 3 points and colinear points
+        if path_type == PathType::PERFECT_CURVE && is_lazer_format {
+            if self.vertices.len() > 3 {
+                path_type = PathType::BEZIER;
+            }
+        } else if path_type == PathType::PERFECT_CURVE {
             if let [a, b, c] = self.vertices.as_slice() {
                 if is_linear(a.pos, b.pos, c.pos) {
                     path_type = PathType::LINEAR;
@@ -203,7 +220,8 @@ impl BeatmapState {
                 continue;
             }
 
-            if path_type == PathType::CATMULL && end_idx > 1 {
+            // Legacy CATMULL sliders don't support multiple segments
+            if path_type == PathType::CATMULL && end_idx > 1 && !is_lazer_format {
                 continue;
             }
 
@@ -436,6 +454,13 @@ impl From<ParseDifficultyError> for ParseBeatmapError {
 
 const MAX_COORDINATE_VALUE: i32 = 131_072;
 
+/// The first file format version that is only written by lazer.
+const FIRST_LAZER_VERSION: i32 = 128;
+
+const fn truncate_pos(pos: Pos) -> Pos {
+    Pos::new(pos.x as i32 as f32, pos.y as i32 as f32)
+}
+
 impl DecodeBeatmap for Beatmap {
     type Error = ParseBeatmapError;
     type State = BeatmapState;
@@ -608,10 +633,14 @@ impl DecodeBeatmap for Beatmap {
 
         let mut pos = Pos {
             x: x.parse_with_limits(MAX_COORDINATE_VALUE as f32)?
-                .clamp(0.0, 512.0) as i32 as f32,
+                .clamp(0.0, 512.0),
             y: y.parse_with_limits(MAX_COORDINATE_VALUE as f32)?
-                .clamp(0.0, 512.0) as i32 as f32,
+                .clamp(0.0, 512.0),
         };
+
+        if !state.is_lazer_format() {
+            pos = truncate_pos(pos);
+        }
 
         let start_time = f64::parse(start_time)?;
         let hit_object_type: HitObjectType = kind.parse()?;

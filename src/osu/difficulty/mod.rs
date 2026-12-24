@@ -21,7 +21,7 @@ use crate::{
         difficulty::{
             object::OsuDifficultyObject, scaling_factor::ScalingFactor, skills::reading::Reading,
         },
-        legacy_score_simulator::OsuLegacyScoreSimulator,
+        legacy_score_simulator::{OsuLegacyScoreSimulator, legacy_score_base_multiplier},
         object::OsuObject,
         performance::{PERFORMANCE_BASE_MULTIPLIER, PERFORMANCE_NORM_EXPONENT},
         utils::legacy_score::NestedScorePerObject,
@@ -75,20 +75,13 @@ fn calculate_difficulty(difficulty: &Difficulty, map: &Beatmap) -> OsuDifficulty
 
     DifficultyValues::eval(&mut attrs, mods, &skills);
 
-    let mut simulator = OsuLegacyScoreSimulator::new(&osu_objects, map, passed_objects);
+    attrs.legacy_score_base_multiplier = f64::from(legacy_score_base_multiplier(map));
 
-    let score_attrs = simulator.simulate();
-    attrs.maximum_legacy_combo_score = score_attrs.combo_score as f64;
+    let mut simulator = OsuLegacyScoreSimulator::new(attrs.legacy_score_base_multiplier);
 
-    // Note that no mods are being applied here. Apparently, this is how
-    // lazer wants it /shrug
-    let map_attrs = map.attributes().build();
-
-    attrs.legacy_score_base_multiplier = f64::from(OsuLegacyScoreSimulator::score_multiplier(
-        map,
-        &map_attrs,
-        passed_objects,
-    ));
+    for h in osu_objects.iter().take(passed_objects) {
+        attrs.maximum_legacy_combo_score = simulator.simulate_next(h).combo_score as f64;
+    }
 
     let slider_nested_score_per_object =
         NestedScorePerObject::calculate(&osu_objects, passed_objects);

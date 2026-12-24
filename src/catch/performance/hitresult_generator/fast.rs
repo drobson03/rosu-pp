@@ -9,104 +9,115 @@ use crate::{
 };
 
 impl HitResultGenerator<Catch> for Fast {
-    #[expect(clippy::too_many_lines, reason = "it is what it is /shrug")]
     fn generate_hitresults(inspect: InspectCatchPerformance<'_>) -> CatchHitResults {
-        let Some(acc) = inspect.acc else {
-            return <IgnoreAccuracy as HitResultGenerator<Catch>>::generate_hitresults(inspect);
+        let relevant_objects = inspect.total_objects();
+
+        generate_hitresults(inspect, relevant_objects)
+    }
+}
+
+/// Generate hitresults so that the amount of caught objects is `relevant_objects`
+/// times the accuracy.
+#[expect(clippy::too_many_lines, reason = "it is what it is /shrug")]
+pub(super) fn generate_hitresults(
+    inspect: InspectCatchPerformance<'_>,
+    relevant_objects: u32,
+) -> CatchHitResults {
+    let Some(acc) = inspect.acc else {
+        return <IgnoreAccuracy as HitResultGenerator<Catch>>::generate_hitresults(inspect);
+    };
+
+    // In osu!catch:
+    // - total_objects = n_fruits + n_droplets + n_tiny_droplets
+    // - accuracy = (fruits + droplets + tiny_droplets) / relevant_objects
+    // - Constraint: fruits + droplets + misses = n_fruits + n_droplets
+    // - Constraint: tiny_droplets + tiny_droplet_misses = n_tiny_droplets
+
+    let n_fruits = inspect.attrs.n_fruits;
+    let n_droplets = inspect.attrs.n_droplets;
+    let n_tiny_droplets = inspect.attrs.n_tiny_droplets;
+    let total_objects = inspect.total_objects();
+
+    if total_objects == 0 {
+        return CatchHitResults {
+            fruits: 0,
+            droplets: 0,
+            tiny_droplets: 0,
+            tiny_droplet_misses: 0,
+            misses: 0,
         };
+    }
 
-        // In osu!catch:
-        // - total_objects = n_fruits + n_droplets + n_tiny_droplets
-        // - accuracy = (fruits + droplets + tiny_droplets) / total_objects
-        // - Constraint: fruits + droplets + misses = n_fruits + n_droplets
-        // - Constraint: tiny_droplets + tiny_droplet_misses = n_tiny_droplets
+    // Get misses (fruits and droplets only, clamped)
+    let misses = inspect.misses();
 
-        let n_fruits = inspect.attrs.n_fruits;
-        let n_droplets = inspect.attrs.n_droplets;
-        let n_tiny_droplets = inspect.attrs.n_tiny_droplets;
-        let total_objects = inspect.total_objects();
+    // Calculate how many successful catches we need for target accuracy
+    // acc = catches / relevant_objects
+    // catches = acc * relevant_objects
+    let catches_needed = (acc * f64::from(relevant_objects)).round_ties_even() as u32;
 
-        if total_objects == 0 {
-            return CatchHitResults {
-                fruits: 0,
-                droplets: 0,
-                tiny_droplets: 0,
-                tiny_droplet_misses: 0,
-                misses: 0,
+    // Maximum possible catches considering misses
+    let max_fruit_droplet_catches = (n_fruits + n_droplets).saturating_sub(misses);
+
+    // Clamp and validate provided values
+    let provided_fruits = inspect.fruits.map_or(0, |n| cmp::min(n, n_fruits));
+    let provided_droplets = inspect.droplets.map_or(0, |n| cmp::min(n, n_droplets));
+    let provided_tiny_droplets = inspect
+        .tiny_droplets
+        .map_or(0, |n| cmp::min(n, n_tiny_droplets));
+    let provided_tiny_droplet_misses = inspect.tiny_droplet_misses.unwrap_or(0);
+
+    // Make sure provided fruits + droplets don't exceed what's possible with the given misses
+    let clamped_fruits = cmp::min(provided_fruits, max_fruit_droplet_catches);
+    let clamped_droplets = cmp::min(
+        provided_droplets,
+        max_fruit_droplet_catches.saturating_sub(clamped_fruits),
+    );
+
+    match (
+        inspect.fruits,
+        inspect.droplets,
+        inspect.tiny_droplets,
+        inspect.tiny_droplet_misses,
+    ) {
+        // All provided - clamp and ensure pool constraints
+        // Priority: misses > fruits > droplets (for fruit/droplet pool)
+        // Priority: tiny_droplets > tiny_droplet_misses (for tiny droplet pool)
+        (Some(_), Some(_), Some(_), Some(_)) => {
+            // Handle fruit/droplet pool constraint
+            let pool_total = n_fruits + n_droplets;
+            let current_sum = clamped_fruits + clamped_droplets + misses;
+
+            let (final_fruits, final_droplets) = match current_sum.cmp(&pool_total) {
+                cmp::Ordering::Less => {
+                    // Need to add more - prioritize droplets (adjust lower priority first)
+                    let needed = pool_total - current_sum;
+                    let new_droplets = cmp::min(clamped_droplets + needed, n_droplets);
+                    let still_needed =
+                        pool_total.saturating_sub(clamped_fruits + new_droplets + misses);
+                    let new_fruits = cmp::min(clamped_fruits + still_needed, n_fruits);
+
+                    (new_fruits, new_droplets)
+                }
+                cmp::Ordering::Equal => (clamped_fruits, clamped_droplets),
+                cmp::Ordering::Greater => {
+                    // Have too many - reduce droplets first (adjust lower priority first)
+                    let excess = current_sum - pool_total;
+                    let new_droplets = clamped_droplets.saturating_sub(excess);
+                    let still_excess =
+                        (clamped_fruits + new_droplets + misses).saturating_sub(pool_total);
+                    let new_fruits = clamped_fruits.saturating_sub(still_excess);
+
+                    (new_fruits, new_droplets)
+                }
             };
-        }
 
-        // Get misses (fruits and droplets only, clamped)
-        let misses = inspect.misses();
+            // Handle tiny droplet pool constraint
+            let tiny_pool_total = n_tiny_droplets;
+            let tiny_current_sum = provided_tiny_droplets + provided_tiny_droplet_misses;
 
-        // Calculate how many successful catches we need for target accuracy
-        // acc = catches / total_objects
-        // catches = acc * total_objects
-        let catches_needed = (acc * f64::from(total_objects)).round_ties_even() as u32;
-
-        // Maximum possible catches considering misses
-        let max_fruit_droplet_catches = (n_fruits + n_droplets).saturating_sub(misses);
-
-        // Clamp and validate provided values
-        let provided_fruits = inspect.fruits.map_or(0, |n| cmp::min(n, n_fruits));
-        let provided_droplets = inspect.droplets.map_or(0, |n| cmp::min(n, n_droplets));
-        let provided_tiny_droplets = inspect
-            .tiny_droplets
-            .map_or(0, |n| cmp::min(n, n_tiny_droplets));
-        let provided_tiny_droplet_misses = inspect.tiny_droplet_misses.unwrap_or(0);
-
-        // Make sure provided fruits + droplets don't exceed what's possible with the given misses
-        let clamped_fruits = cmp::min(provided_fruits, max_fruit_droplet_catches);
-        let clamped_droplets = cmp::min(
-            provided_droplets,
-            max_fruit_droplet_catches.saturating_sub(clamped_fruits),
-        );
-
-        match (
-            inspect.fruits,
-            inspect.droplets,
-            inspect.tiny_droplets,
-            inspect.tiny_droplet_misses,
-        ) {
-            // All provided - clamp and ensure pool constraints
-            // Priority: misses > fruits > droplets (for fruit/droplet pool)
-            // Priority: tiny_droplets > tiny_droplet_misses (for tiny droplet pool)
-            (Some(_), Some(_), Some(_), Some(_)) => {
-                // Handle fruit/droplet pool constraint
-                let pool_total = n_fruits + n_droplets;
-                let current_sum = clamped_fruits + clamped_droplets + misses;
-
-                let (final_fruits, final_droplets) = match current_sum.cmp(&pool_total) {
-                    cmp::Ordering::Less => {
-                        // Need to add more - prioritize droplets (adjust lower priority first)
-                        let needed = pool_total - current_sum;
-                        let new_droplets = cmp::min(clamped_droplets + needed, n_droplets);
-                        let still_needed =
-                            pool_total.saturating_sub(clamped_fruits + new_droplets + misses);
-                        let new_fruits = cmp::min(clamped_fruits + still_needed, n_fruits);
-
-                        (new_fruits, new_droplets)
-                    }
-                    cmp::Ordering::Equal => (clamped_fruits, clamped_droplets),
-                    cmp::Ordering::Greater => {
-                        // Have too many - reduce droplets first (adjust lower priority first)
-                        let excess = current_sum - pool_total;
-                        let new_droplets = clamped_droplets.saturating_sub(excess);
-                        let still_excess =
-                            (clamped_fruits + new_droplets + misses).saturating_sub(pool_total);
-                        let new_fruits = clamped_fruits.saturating_sub(still_excess);
-
-                        (new_fruits, new_droplets)
-                    }
-                };
-
-                // Handle tiny droplet pool constraint
-                let tiny_pool_total = n_tiny_droplets;
-                let tiny_current_sum = provided_tiny_droplets + provided_tiny_droplet_misses;
-
-                let (final_tiny_droplets, final_tiny_droplet_misses) = match tiny_current_sum
-                    .cmp(&tiny_pool_total)
-                {
+            let (final_tiny_droplets, final_tiny_droplet_misses) =
+                match tiny_current_sum.cmp(&tiny_pool_total) {
                     cmp::Ordering::Less => {
                         // Need to add more - prioritize tiny_droplets (higher priority)
                         let needed = tiny_pool_total - tiny_current_sum;
@@ -130,162 +141,159 @@ impl HitResultGenerator<Catch> for Fast {
                     }
                 };
 
-                CatchHitResults {
-                    fruits: final_fruits,
-                    droplets: final_droplets,
-                    tiny_droplets: final_tiny_droplets,
-                    tiny_droplet_misses: final_tiny_droplet_misses,
-                    misses,
-                }
+            CatchHitResults {
+                fruits: final_fruits,
+                droplets: final_droplets,
+                tiny_droplets: final_tiny_droplets,
+                tiny_droplet_misses: final_tiny_droplet_misses,
+                misses,
             }
+        }
 
-            // Only one missing
-            (Some(_), Some(_), Some(_), None) => {
-                // tiny_droplet_misses is the only unknown
-                let tiny_droplet_misses = n_tiny_droplets.saturating_sub(provided_tiny_droplets);
+        // Only one missing
+        (Some(_), Some(_), Some(_), None) => {
+            // tiny_droplet_misses is the only unknown
+            let tiny_droplet_misses = n_tiny_droplets.saturating_sub(provided_tiny_droplets);
 
-                CatchHitResults {
-                    fruits: clamped_fruits,
-                    droplets: clamped_droplets,
-                    tiny_droplets: provided_tiny_droplets,
-                    tiny_droplet_misses,
-                    misses,
-                }
+            CatchHitResults {
+                fruits: clamped_fruits,
+                droplets: clamped_droplets,
+                tiny_droplets: provided_tiny_droplets,
+                tiny_droplet_misses,
+                misses,
             }
-            (Some(_), Some(_), None, Some(_)) => {
-                // tiny_droplets is the only unknown
-                // We need to figure out how many tiny droplets to catch
-                let current_catches = clamped_fruits + clamped_droplets;
-                let remaining_catches = catches_needed.saturating_sub(current_catches);
-                let tiny_droplets = cmp::min(remaining_catches, n_tiny_droplets);
+        }
+        (Some(_), Some(_), None, Some(_)) => {
+            // tiny_droplets is the only unknown
+            // We need to figure out how many tiny droplets to catch
+            let current_catches = clamped_fruits + clamped_droplets;
+            let remaining_catches = catches_needed.saturating_sub(current_catches);
+            let tiny_droplets = cmp::min(remaining_catches, n_tiny_droplets);
 
-                CatchHitResults {
-                    fruits: clamped_fruits,
-                    droplets: clamped_droplets,
-                    tiny_droplets,
-                    tiny_droplet_misses: provided_tiny_droplet_misses,
-                    misses,
-                }
+            CatchHitResults {
+                fruits: clamped_fruits,
+                droplets: clamped_droplets,
+                tiny_droplets,
+                tiny_droplet_misses: provided_tiny_droplet_misses,
+                misses,
             }
-            (Some(_), None, Some(_), Some(_)) => {
-                // droplets is the only unknown
+        }
+        (Some(_), None, Some(_), Some(_)) => {
+            // droplets is the only unknown
+            // Use pool constraint: droplets = n_fruits + n_droplets - fruits - misses
+            let droplets_by_pool = (n_fruits + n_droplets).saturating_sub(clamped_fruits + misses);
+            let droplets = cmp::min(droplets_by_pool, n_droplets);
+
+            CatchHitResults {
+                fruits: clamped_fruits,
+                droplets,
+                tiny_droplets: provided_tiny_droplets,
+                tiny_droplet_misses: provided_tiny_droplet_misses,
+                misses,
+            }
+        }
+        (None, Some(_), Some(_), Some(_)) => {
+            // fruits is the only unknown
+            // Use pool constraint: fruits = n_fruits + n_droplets - droplets - misses
+            let fruits_by_pool = (n_fruits + n_droplets).saturating_sub(clamped_droplets + misses);
+            let fruits = cmp::min(fruits_by_pool, n_fruits);
+
+            CatchHitResults {
+                fruits,
+                droplets: clamped_droplets,
+                tiny_droplets: provided_tiny_droplets,
+                tiny_droplet_misses: provided_tiny_droplet_misses,
+                misses,
+            }
+        }
+
+        // Two or more missing - use fast approximation
+        _ => {
+            // Calculate how many catches we still need after accounting for provided values
+            let provided_catches = clamped_fruits + clamped_droplets + provided_tiny_droplets;
+            let mut remain_catches = catches_needed.saturating_sub(provided_catches);
+
+            // We need to distribute remaining catches among missing types
+            // Priority: fruits > droplets > tiny_droplets (for performance)
+
+            let fruits = if inspect.fruits.is_none() {
+                // Maximum fruits we can catch considering:
+                // 1. How many fruits exist (n_fruits)
+                // 2. How many fruit/droplet slots are available after misses and provided droplets
+                let max_by_pool = max_fruit_droplet_catches.saturating_sub(clamped_droplets);
+                let max_fruits = cmp::min(n_fruits, max_by_pool);
+                let caught = cmp::min(remain_catches, max_fruits);
+                remain_catches = remain_catches.saturating_sub(caught);
+
+                caught
+            } else {
+                clamped_fruits
+            };
+
+            let droplets = if inspect.droplets.is_some() {
+                clamped_droplets
+            } else if inspect.fruits.is_none() {
+                // If fruits is also missing, calculate based on remaining catches
+
+                // Both fruits and droplets are missing
+                let max_by_pool = max_fruit_droplet_catches.saturating_sub(fruits);
+                let max_droplets = cmp::min(n_droplets, max_by_pool);
+                let caught = cmp::min(remain_catches, max_droplets);
+                remain_catches = remain_catches.saturating_sub(caught);
+
+                caught
+            } else {
+                // Only droplets is missing, fruits was provided
                 // Use pool constraint: droplets = n_fruits + n_droplets - fruits - misses
-                let droplets_by_pool =
-                    (n_fruits + n_droplets).saturating_sub(clamped_fruits + misses);
+                let droplets_by_pool = (n_fruits + n_droplets).saturating_sub(fruits + misses);
                 let droplets = cmp::min(droplets_by_pool, n_droplets);
 
-                CatchHitResults {
-                    fruits: clamped_fruits,
-                    droplets,
-                    tiny_droplets: provided_tiny_droplets,
-                    tiny_droplet_misses: provided_tiny_droplet_misses,
-                    misses,
-                }
-            }
-            (None, Some(_), Some(_), Some(_)) => {
-                // fruits is the only unknown
-                // Use pool constraint: fruits = n_fruits + n_droplets - droplets - misses
-                let fruits_by_pool =
-                    (n_fruits + n_droplets).saturating_sub(clamped_droplets + misses);
-                let fruits = cmp::min(fruits_by_pool, n_fruits);
+                // Decrement remaining_catches by the droplets we're catching
+                remain_catches = remain_catches.saturating_sub(droplets);
 
-                CatchHitResults {
-                    fruits,
-                    droplets: clamped_droplets,
-                    tiny_droplets: provided_tiny_droplets,
-                    tiny_droplet_misses: provided_tiny_droplet_misses,
-                    misses,
-                }
-            }
+                droplets
+            };
 
-            // Two or more missing - use fast approximation
-            _ => {
-                // Calculate how many catches we still need after accounting for provided values
-                let provided_catches = clamped_fruits + clamped_droplets + provided_tiny_droplets;
-                let mut remain_catches = catches_needed.saturating_sub(provided_catches);
+            // If fruits was provided but droplets couldn't fill the pool,
+            // adjust fruits upward to satisfy the pool constraint
+            let fruits = if inspect.fruits.is_some() && inspect.droplets.is_none() {
+                let pool_sum = fruits + droplets + misses;
+                let expected = n_fruits + n_droplets;
 
-                // We need to distribute remaining catches among missing types
-                // Priority: fruits > droplets > tiny_droplets (for performance)
+                if pool_sum < expected {
+                    // Add the difference to fruits
+                    let adjusted = cmp::min(n_fruits, fruits + (expected - pool_sum));
+                    // Also update remaining_catches since we added more catches
+                    let added_catches = adjusted - fruits;
+                    remain_catches = remain_catches.saturating_sub(added_catches);
 
-                let fruits = if inspect.fruits.is_none() {
-                    // Maximum fruits we can catch considering:
-                    // 1. How many fruits exist (n_fruits)
-                    // 2. How many fruit/droplet slots are available after misses and provided droplets
-                    let max_by_pool = max_fruit_droplet_catches.saturating_sub(clamped_droplets);
-                    let max_fruits = cmp::min(n_fruits, max_by_pool);
-                    let caught = cmp::min(remain_catches, max_fruits);
-                    remain_catches = remain_catches.saturating_sub(caught);
-
-                    caught
-                } else {
-                    clamped_fruits
-                };
-
-                let droplets = if inspect.droplets.is_some() {
-                    clamped_droplets
-                } else if inspect.fruits.is_none() {
-                    // If fruits is also missing, calculate based on remaining catches
-
-                    // Both fruits and droplets are missing
-                    let max_by_pool = max_fruit_droplet_catches.saturating_sub(fruits);
-                    let max_droplets = cmp::min(n_droplets, max_by_pool);
-                    let caught = cmp::min(remain_catches, max_droplets);
-                    remain_catches = remain_catches.saturating_sub(caught);
-
-                    caught
-                } else {
-                    // Only droplets is missing, fruits was provided
-                    // Use pool constraint: droplets = n_fruits + n_droplets - fruits - misses
-                    let droplets_by_pool = (n_fruits + n_droplets).saturating_sub(fruits + misses);
-                    let droplets = cmp::min(droplets_by_pool, n_droplets);
-
-                    // Decrement remaining_catches by the droplets we're catching
-                    remain_catches = remain_catches.saturating_sub(droplets);
-
-                    droplets
-                };
-
-                // If fruits was provided but droplets couldn't fill the pool,
-                // adjust fruits upward to satisfy the pool constraint
-                let fruits = if inspect.fruits.is_some() && inspect.droplets.is_none() {
-                    let pool_sum = fruits + droplets + misses;
-                    let expected = n_fruits + n_droplets;
-
-                    if pool_sum < expected {
-                        // Add the difference to fruits
-                        let adjusted = cmp::min(n_fruits, fruits + (expected - pool_sum));
-                        // Also update remaining_catches since we added more catches
-                        let added_catches = adjusted - fruits;
-                        remain_catches = remain_catches.saturating_sub(added_catches);
-
-                        adjusted
-                    } else {
-                        fruits
-                    }
+                    adjusted
                 } else {
                     fruits
-                };
-
-                let tiny_droplets = if inspect.tiny_droplets.is_none() {
-                    cmp::min(remain_catches, n_tiny_droplets)
-                } else {
-                    provided_tiny_droplets
-                };
-
-                let tiny_droplet_misses = if inspect.tiny_droplet_misses.is_none() {
-                    // Calculate how many tiny droplets were missed
-                    n_tiny_droplets.saturating_sub(tiny_droplets)
-                } else {
-                    provided_tiny_droplet_misses
-                };
-
-                CatchHitResults {
-                    fruits,
-                    droplets,
-                    tiny_droplets,
-                    tiny_droplet_misses,
-                    misses,
                 }
+            } else {
+                fruits
+            };
+
+            let tiny_droplets = if inspect.tiny_droplets.is_none() {
+                cmp::min(remain_catches, n_tiny_droplets)
+            } else {
+                provided_tiny_droplets
+            };
+
+            let tiny_droplet_misses = if inspect.tiny_droplet_misses.is_none() {
+                // Calculate how many tiny droplets were missed
+                n_tiny_droplets.saturating_sub(tiny_droplets)
+            } else {
+                provided_tiny_droplet_misses
+            };
+
+            CatchHitResults {
+                fruits,
+                droplets,
+                tiny_droplets,
+                tiny_droplet_misses,
+                misses,
             }
         }
     }

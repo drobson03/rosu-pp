@@ -20,7 +20,7 @@ use crate::{
         object::TaikoObject,
     },
     util::{
-        difficulty::{norm, reverse_lerp},
+        difficulty::{norm, pow, reverse_lerp},
         traits::IOrderedEnumerable,
     },
 };
@@ -339,10 +339,10 @@ impl DifficultyValues {
         let stamina_skill = stamina_difficulty_value * STAMINA_SKILL_MULTIPLIER;
         let mono_stamina_rating =
             single_color_stamina.into_difficulty_value() * STAMINA_SKILL_MULTIPLIER;
-        let mono_stamina_factor = if stamina_skill.abs() >= f64::EPSILON {
-            (mono_stamina_rating / stamina_skill).powf(5.0)
-        } else {
+        let mono_stamina_factor = if stamina_skill == 0.0 {
             1.0
+        } else {
+            pow(mono_stamina_rating / stamina_skill, 5)
         };
 
         let stamina_difficult_strains =

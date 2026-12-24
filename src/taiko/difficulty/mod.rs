@@ -72,6 +72,15 @@ fn calculate_difficulty(difficulty: &Difficulty, map: &Beatmap) -> TaikoDifficul
     let great_hit_window = hit_windows.od_great.unwrap_or(0.0);
     let ok_hit_window = hit_windows.od_ok.unwrap_or(0.0);
 
+    if map.hit_objects.is_empty() || difficulty.get_passed_objects() == 0 {
+        return TaikoDifficultyAttributes {
+            great_hit_window,
+            ok_hit_window,
+            is_convert: map.is_convert,
+            ..Default::default()
+        };
+    }
+
     let DifficultyValues { skills, max_combo } =
         DifficultyValues::calculate(difficulty, map, great_hit_window);
 

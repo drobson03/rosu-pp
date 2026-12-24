@@ -4,10 +4,11 @@ pub struct BananaShower {
 
 impl BananaShower {
     pub fn new(start_time: f64, end_time: f64) -> Self {
+        let mut spacing = (end_time - start_time) as f32;
+
         // * Int truncation added to match osu!stable.
         let start_time = start_time as i32;
         let end_time = end_time as i32;
-        let mut spacing = (end_time - start_time) as f32;
 
         while spacing > 100.0 {
             spacing /= 2.0;

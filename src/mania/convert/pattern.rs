@@ -2,7 +2,10 @@ use std::mem;
 
 use rosu_map::util::Pos;
 
-use crate::model::hit_object::{HitObject, HitObjectKind, HoldNote};
+use crate::{
+    mania::object::ManiaObject,
+    model::hit_object::{HitObject, HitObjectKind, HoldNote},
+};
 
 use super::pattern_generator::{
     end_time_object::EndTimeObjectPatternGenerator, hit_object::HitObjectPatternGenerator,
@@ -169,10 +172,20 @@ impl Pattern {
     }
 }
 
-fn column_to_pos(column: u8, total_columns: i32) -> f32 {
-    let divisor = 512.0 / total_columns as f32;
+/// The x position for a column so that [`ManiaObject::column`] provides the
+/// same column again.
+pub(super) fn column_to_pos(column: u8, total_columns: i32) -> f32 {
+    let total_columns = total_columns as f32;
+    let divisor = 512.0 / total_columns;
+    let x = (f32::from(column) * divisor).ceil();
 
-    (f32::from(column) * divisor).ceil()
+    // Due to floating point inaccuracies, the position might end up in the
+    // previous column, e.g. for the 8th out of 14 columns.
+    if ManiaObject::column(x, total_columns) < usize::from(column) {
+        x + 1.0
+    } else {
+        x
+    }
 }
 
 #[derive(Copy, Clone, Default)]
@@ -193,5 +206,25 @@ impl ContainedColumns {
 
     pub const fn contains(self, column: u8) -> bool {
         self.0 & (1 << column) != 0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn column_roundtrip() {
+        for total_columns in 1..=20 {
+            for column in 0..total_columns as u8 {
+                let x = column_to_pos(column, total_columns);
+
+                assert_eq!(
+                    ManiaObject::column(x, total_columns as f32),
+                    usize::from(column),
+                    "total_columns={total_columns}"
+                );
+            }
+        }
     }
 }

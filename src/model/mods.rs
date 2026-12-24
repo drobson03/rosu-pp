@@ -137,6 +137,15 @@ impl GameMods {
         }
     }
 
+    /// Whether the amount of columns should be doubled for osu!mania converts.
+    pub(crate) fn dual_stages(&self) -> bool {
+        match self {
+            Self::Lazer(mods) => mods.contains_intermode(GameModIntermode::DualStages),
+            Self::Intermode(mods) => mods.contains(GameModIntermode::DualStages),
+            Self::Legacy(mods) => mods.contains(GameModsLegacy::KeyCoop),
+        }
+    }
+
     pub(crate) fn mania_keys(&self) -> Option<f32> {
         match self {
             Self::Lazer(mods) => {

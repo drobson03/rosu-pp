@@ -54,8 +54,28 @@ impl GameMods {
     /// Returns the mods' clock rate.
     ///
     /// In case of variable clock rates like for `WindUp`, this will return
-    /// `1.0`.
+    /// the initial rate, just like osu! does.
     pub(crate) fn clock_rate(&self) -> f64 {
+        /// The initial rate of mods with a variable clock rate.
+        fn initial_rate(m: &GameMod) -> Option<f64> {
+            let rate = match m {
+                GameMod::WindUpOsu(m) => m.initial_rate,
+                GameMod::WindUpTaiko(m) => m.initial_rate,
+                GameMod::WindUpCatch(m) => m.initial_rate,
+                GameMod::WindUpMania(m) => m.initial_rate,
+                GameMod::WindDownOsu(m) => m.initial_rate,
+                GameMod::WindDownTaiko(m) => m.initial_rate,
+                GameMod::WindDownCatch(m) => m.initial_rate,
+                GameMod::WindDownMania(m) => m.initial_rate,
+                GameMod::AdaptiveSpeedOsu(m) => m.initial_rate,
+                GameMod::AdaptiveSpeedTaiko(m) => m.initial_rate,
+                GameMod::AdaptiveSpeedMania(m) => m.initial_rate,
+                _ => return None,
+            };
+
+            Some(rate.unwrap_or(1.0))
+        }
+
         match self {
             Self::Lazer(mods) => mods
                 .iter()
@@ -64,7 +84,7 @@ impl GameMods {
                     | GameModIntermode::HalfTime
                     | GameModIntermode::Nightcore
                     | GameModIntermode::Daycore => m.clock_rate(),
-                    _ => None,
+                    _ => initial_rate(m),
                 })
                 .unwrap_or(1.0),
             Self::Intermode(mods) => mods.legacy_clock_rate(),

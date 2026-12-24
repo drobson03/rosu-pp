@@ -188,6 +188,9 @@ impl<'map> CatchPerformance<'map> {
     /// If none is specified, it will take the clock rate based on the mods
     /// i.e. 1.5 for DT, 0.75 for HT and 1.0 otherwise.
     ///
+    /// For mods with a variable clock rate, i.e. `WindUp`, `WindDown`, and
+    /// `AdaptiveSpeed`, it is their initial rate.
+    ///
     /// | Minimum | Maximum |
     /// | :-----: | :-----: |
     /// | 0.01    | 100     |

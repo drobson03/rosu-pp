@@ -230,15 +230,17 @@ fn target_columns(map: &Beatmap, mods: &GameMods) -> f32 {
 }
 
 fn apply_hold_off_to_beatmap(map: &mut Beatmap) {
+    // Note that mania-specific maps might contain sliders which are treated as
+    // hold notes.
     let new_hit_objects_iter = map.hit_objects.iter().filter_map(|h| {
-        if h.is_hold_note() {
+        if h.is_circle() {
+            None
+        } else {
             Some(HitObject {
                 pos: h.pos,
                 start_time: h.start_time,
                 kind: HitObjectKind::Circle,
             })
-        } else {
-            None
         }
     });
 
@@ -268,7 +270,19 @@ fn apply_invert_to_beatmap(map: &mut Beatmap) {
 
     let total_columns = map.cs;
 
-    for column in 0..total_columns as usize {
+    // Same order as C#'s `GroupBy`, i.e. columns are sorted by their first
+    // object.
+    let mut columns = Vec::with_capacity(total_columns as usize);
+
+    for h in map.hit_objects.iter() {
+        let column = ManiaObject::column(h.pos.x, total_columns);
+
+        if !columns.contains(&column) {
+            columns.push(column);
+        }
+    }
+
+    for column in columns {
         let iter = map
             .hit_objects
             .iter()
@@ -281,13 +295,10 @@ fn apply_invert_to_beatmap(map: &mut Beatmap) {
             .iter()
             .filter_map(|h| h.is_circle().then_some(h.start_time));
 
+        // Only the head of a hold note is considered, not its tail.
         let hold_notes = column_buf
             .iter()
-            .filter_map(|h| match h.kind {
-                HitObjectKind::Hold(hold) => Some([h.start_time, h.start_time + hold.duration]),
-                _ => None,
-            })
-            .flatten();
+            .filter_map(|h| (!h.is_circle()).then_some(h.start_time));
 
         locations.clear();
         locations.extend(notes.chain(hold_notes));

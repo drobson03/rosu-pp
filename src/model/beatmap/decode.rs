@@ -606,9 +606,11 @@ impl DecodeBeatmap for Beatmap {
             return Err(ParseBeatmapError::InvalidHitObjectLine);
         };
 
-        let pos = Pos {
-            x: x.parse_with_limits(MAX_COORDINATE_VALUE as f32)? as i32 as f32,
-            y: y.parse_with_limits(MAX_COORDINATE_VALUE as f32)? as i32 as f32,
+        let mut pos = Pos {
+            x: x.parse_with_limits(MAX_COORDINATE_VALUE as f32)?
+                .clamp(0.0, 512.0) as i32 as f32,
+            y: y.parse_with_limits(MAX_COORDINATE_VALUE as f32)?
+                .clamp(0.0, 512.0) as i32 as f32,
         };
 
         let start_time = f64::parse(start_time)?;
@@ -702,6 +704,9 @@ impl DecodeBeatmap for Beatmap {
                 .parse_num::<f64>()?;
 
             parse_custom_sound(split.next())?;
+
+            // Spinners are always centered
+            pos = Pos::new(256.0, 192.0);
 
             let duration = (end_time - start_time).max(0.0);
 

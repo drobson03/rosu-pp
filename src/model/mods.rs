@@ -143,6 +143,8 @@ impl GameMods {
             Self::Intermode(mods) => {
                 if mods.contains(GameModIntermode::HardRock) {
                     Reflection::Vertical
+                } else if mods.contains(GameModIntermode::Mirror) {
+                    Reflection::Horizontal
                 } else {
                     Reflection::None
                 }

@@ -8,7 +8,7 @@ use crate::{
     model::mode::ConvertError,
     osu::{
         convert::convert_objects,
-        legacy_score_simulator::gradual::GradualLegacyScoreSimulator,
+        legacy_score_simulator::{OsuLegacyScoreSimulator, legacy_score_base_multiplier},
         object::{OsuObject, OsuObjectKind},
         utils::legacy_score::GradualNestedScorePerObject,
     },
@@ -65,7 +65,7 @@ pub struct OsuGradualDifficulty {
     diff_objects: Box<[OsuDifficultyObject<'static>]>,
     osu_objects: OsuObjects,
     // Boxed to reduce the field's size
-    score_simulator: Box<GradualLegacyScoreSimulator>,
+    score_simulator: Box<OsuLegacyScoreSimulator>,
     nested_score: GradualNestedScorePerObject,
     // Additional safety measure that this type can't be cloned as it would
     // invalidate `diff_objects`.
@@ -160,7 +160,8 @@ fn new(difficulty: Difficulty, map: &Beatmap) -> OsuGradualDifficulty {
     );
     let diff_objects = extend_lifetime(diff_objects.into_boxed_slice());
 
-    let score_simulator = GradualLegacyScoreSimulator::new(map, map_attrs);
+    attrs.legacy_score_base_multiplier = f64::from(legacy_score_base_multiplier(map));
+    let score_simulator = OsuLegacyScoreSimulator::new(attrs.legacy_score_base_multiplier);
     let nested_score = GradualNestedScorePerObject::default();
 
     OsuGradualDifficulty {
@@ -192,12 +193,6 @@ impl Iterator for OsuGradualDifficulty {
         if let Some(h) = self.osu_objects.get(self.idx) {
             let score_attrs = self.score_simulator.simulate_next(h);
             self.attrs.maximum_legacy_combo_score = score_attrs.combo_score as f64;
-
-            // Importantly, the `score_multipler` method is called *after*
-            // `simulate_next` so that the simulator's internal fields have
-            // been adjusted to the current object.
-            self.attrs.legacy_score_base_multiplier =
-                self.score_simulator.score_multiplier(h, false);
 
             let slider_nested_score_per_object = self.nested_score.calculate_next(h);
             self.attrs.nested_score_per_object = slider_nested_score_per_object;
@@ -240,8 +235,6 @@ impl Iterator for OsuGradualDifficulty {
             if let Some(h) = self.osu_objects.get(self.idx) {
                 let score_attrs = self.score_simulator.simulate_next(h);
                 self.attrs.maximum_legacy_combo_score = score_attrs.combo_score as f64;
-                self.attrs.legacy_score_base_multiplier =
-                    self.score_simulator.score_multiplier(h, false);
 
                 let slider_nested_score_per_object = self.nested_score.calculate_next(h);
                 self.attrs.nested_score_per_object = slider_nested_score_per_object;
@@ -255,8 +248,6 @@ impl Iterator for OsuGradualDifficulty {
             if let Some(h) = self.osu_objects.get(self.idx) {
                 let score_attrs = self.score_simulator.simulate_next(h);
                 self.attrs.maximum_legacy_combo_score = score_attrs.combo_score as f64;
-                self.attrs.legacy_score_base_multiplier =
-                    self.score_simulator.score_multiplier(h, false);
 
                 let slider_nested_score_per_object = self.nested_score.calculate_next(h);
                 self.attrs.nested_score_per_object = slider_nested_score_per_object;

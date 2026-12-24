@@ -15,6 +15,7 @@ use crate::{
         mode::ConvertError,
     },
     util::{
+        float_ext::FloatExt,
         limited_queue::LimitedQueue,
         random::{csharp::Random as CsharpRandom, osu::Random as OsuRandom},
     },
@@ -41,6 +42,10 @@ pub fn prepare_map<'map>(
 ) -> Result<Cow<'map, Beatmap>, ConvertError> {
     let mut map = map.convert_ref(GameMode::Mania, difficulty.get_mods())?;
 
+    if !map.is_convert {
+        apply_native_conversion(&mut map);
+    }
+
     if difficulty.get_mods().ho() {
         apply_hold_off_to_beatmap(map.to_mut());
     }
@@ -59,12 +64,58 @@ pub fn prepare_map<'map>(
     Ok(map)
 }
 
-pub fn convert(map: &mut Beatmap, mods: &GameMods) {
+fn create_random(map: &Beatmap) -> OsuRandom {
     let seed = (map.hp + map.cs).round_ties_even() as i32 * 20
         + (map.od * 41.2) as i32
         + map.ar.round_ties_even() as i32;
 
-    let mut random = OsuRandom::new(seed);
+    OsuRandom::new(seed)
+}
+
+/// Even mania-specific maps are passed through the converter which mostly keeps
+/// them as is.
+fn apply_native_conversion(map: &mut Cow<'_, Beatmap>) {
+    let total_columns = native_columns(map.cs);
+
+    // Some older mania-specific maps contain spinners that are converted to
+    // notes or hold notes on random columns.
+    if map.hit_objects.iter().any(HitObject::is_spinner) {
+        let mut random = create_random(map);
+        let prev_pattern = Pattern::default();
+        let mut spinners = Vec::new();
+
+        for (i, h) in map.hit_objects.iter().enumerate() {
+            let HitObjectKind::Spinner(Spinner { duration }) = h.kind else {
+                continue;
+            };
+
+            let mut generator = EndTimeObjectPatternGenerator::new(
+                &mut random,
+                h,
+                h.start_time + duration,
+                map.hit_sounds.get(i).copied().unwrap_or_default(),
+                total_columns as i32,
+                &prev_pattern,
+                map,
+            );
+
+            spinners.extend(generator.generate().hit_objects.pop().map(|h| (i, h)));
+        }
+
+        let map = map.to_mut();
+
+        for (i, h) in spinners {
+            map.hit_objects[i] = h;
+        }
+    }
+
+    if map.cs.not_eq(total_columns) {
+        map.to_mut().cs = total_columns;
+    }
+}
+
+pub fn convert(map: &mut Beatmap, mods: &GameMods) {
+    let mut random = create_random(map);
 
     map.cs = target_columns(map, mods);
 
@@ -194,6 +245,21 @@ impl Default for PrevValues {
             pattern: Pattern::default(),
             stair: PatternType::STAIR,
         }
+    }
+}
+
+/// The total amount of columns of a mania-specific map.
+const fn native_columns(cs: f32) -> f32 {
+    const MAX_STAGE_KEYS: i32 = 10;
+
+    let columns = cs.round_ties_even().max(1.0);
+
+    // Maps with too many columns are played on two stages with the same amount
+    // of columns.
+    if columns as i32 > MAX_STAGE_KEYS {
+        (columns as i32 / 2 * 2) as f32
+    } else {
+        columns
     }
 }
 
@@ -364,8 +430,6 @@ fn cmp_by_start_time(a: &HitObject, b: &HitObject) -> Ordering {
 
 #[cfg(test)]
 mod tests {
-    use crate::util::float_ext::FloatExt;
-
     use super::*;
 
     #[test]

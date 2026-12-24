@@ -36,7 +36,8 @@ impl<'h> EndTimeObjectPatternGenerator<'h> {
         let inner = PatternGenerator::new(hit_object, total_columns, random, orig);
 
         Self {
-            end_time,
+            // The end time is stored as integer in osu!
+            end_time: f64::from(end_time as i32),
             sample,
             inner,
             convert_type,

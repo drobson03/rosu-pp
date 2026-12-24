@@ -1,6 +1,9 @@
+use std::cmp;
+
 use crate::{
     GameMods,
     catch::{CatchDifficultyAttributes, CatchPerformanceAttributes, CatchScoreState},
+    util::difficulty::pow,
 };
 
 pub(super) struct CatchPerformanceCalculator<'mods> {
@@ -28,11 +31,7 @@ impl CatchPerformanceCalculator<'_> {
         // Relying heavily on aim
         let mut pp = (5.0 * (stars / 0.0049).max(1.0) - 4.0).powf(2.0) / 100_000.0;
 
-        let mut combo_hits = self.combo_hits();
-
-        if combo_hits == 0 {
-            combo_hits = max_combo;
-        }
+        let combo_hits = self.combo_hits();
 
         // Longer maps are worth more
         let mut len_bonus = 0.95 + 0.3 * (f64::from(combo_hits) / 2500.0).min(1.0);
@@ -44,12 +43,16 @@ impl CatchPerformanceCalculator<'_> {
         pp *= len_bonus;
 
         // Penalize misses exponentially
-        pp *= 0.97_f64.powf(f64::from(self.state.hitresults.misses));
+        pp *= pow(0.97, self.state.hitresults.misses as i32);
 
         // Combo scaling
-        if self.state.max_combo > 0 {
-            pp *= (f64::from(self.state.max_combo).powf(0.35) / f64::from(max_combo).powf(0.35))
-                .min(1.0);
+        if max_combo > 0 {
+            let score_max_combo = cmp::min(self.state.max_combo, max_combo);
+
+            pp *= f64::min(
+                f64::powf(f64::from(score_max_combo), 0.35) / f64::powf(f64::from(max_combo), 0.35),
+                1.0,
+            );
         }
 
         // AR scaling

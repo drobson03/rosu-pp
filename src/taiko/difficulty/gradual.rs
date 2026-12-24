@@ -5,7 +5,7 @@ use rosu_map::section::general::GameMode;
 use crate::{
     Beatmap, Difficulty,
     any::{CalculateError, difficulty::skills::skill::Skill},
-    model::{hit_object::HitObject, mode::ConvertError},
+    model::mode::ConvertError,
     util::sync::RefCount,
 };
 
@@ -55,15 +55,8 @@ pub struct TaikoGradualDifficulty {
     diff_objects_iter: Iter<'static, RefCount<TaikoDifficultyObject>>,
     skills: Box<TaikoSkills>,
     total_hits: usize,
-    first_combos: FirstTwoCombos,
-}
-
-#[derive(Copy, Clone, Debug)]
-enum FirstTwoCombos {
-    None,
-    OnlyFirst,
-    OnlySecond,
-    Both,
+    /// Amount of hits among the first two objects.
+    first_hits: usize,
 }
 
 impl TaikoGradualDifficulty {
@@ -82,6 +75,42 @@ impl TaikoGradualDifficulty {
 
         Ok(new(difficulty, &map))
     }
+
+    /// Process everything up to and including the next hit without evaluating
+    /// the skills.
+    fn process_next(&mut self) -> Option<()> {
+        if self.idx >= self.total_hits {
+            return None;
+        }
+
+        // The first difficulty object belongs to the third note since each
+        // difficulty object requires the current, the last, and the second to
+        // last note. Hence, if the next hit is the first or second object, we
+        // don't have a difficulty object yet and just skip processing.
+        if self.idx >= self.first_hits {
+            loop {
+                let curr = self.diff_objects_iter.next()?;
+                let borrowed = curr.get();
+
+                self.skills.rhythm.process(&borrowed, &self.diff_objects);
+                self.skills.reading.process(&borrowed, &self.diff_objects);
+                self.skills.color.process(&borrowed, &self.diff_objects);
+                self.skills.stamina.process(&borrowed, &self.diff_objects);
+                self.skills
+                    .single_color_stamina
+                    .process(&borrowed, &self.diff_objects);
+
+                if borrowed.base_hit_type.is_hit() {
+                    break;
+                }
+            }
+        }
+
+        self.attrs.max_combo += 1;
+        self.idx += 1;
+
+        Some(())
+    }
 }
 
 fn new(difficulty: Difficulty, map: &Beatmap) -> TaikoGradualDifficulty {
@@ -90,15 +119,13 @@ fn new(difficulty: Difficulty, map: &Beatmap) -> TaikoGradualDifficulty {
     let take = difficulty.get_passed_objects();
     let clock_rate = difficulty.get_clock_rate();
 
-    let first_combos = match (
-        map.hit_objects.first().map(HitObject::is_circle),
-        map.hit_objects.get(1).map(HitObject::is_circle),
-    ) {
-        (None, _) | (Some(false), Some(false) | None) => FirstTwoCombos::None,
-        (Some(true), Some(false) | None) => FirstTwoCombos::OnlyFirst,
-        (Some(false), Some(true)) => FirstTwoCombos::OnlySecond,
-        (Some(true), Some(true)) => FirstTwoCombos::Both,
-    };
+    // The first two objects have no difficulty object but might still be hits
+    let first_hits = map
+        .hit_objects
+        .iter()
+        .take(2)
+        .filter(|h| h.is_circle())
+        .count();
 
     let hit_windows = map
         .attributes()
@@ -142,7 +169,7 @@ fn new(difficulty: Difficulty, map: &Beatmap) -> TaikoGradualDifficulty {
         skills: Box::new(skills),
         attrs,
         total_hits,
-        first_combos,
+        first_hits,
     }
 }
 
@@ -157,42 +184,7 @@ impl Iterator for TaikoGradualDifficulty {
     type Item = TaikoDifficultyAttributes;
 
     fn next(&mut self) -> Option<Self::Item> {
-        // The first difficulty object belongs to the third note since each
-        // difficulty object requires the current, the last, and the second to
-        // last note. Hence, if we're still on the first or second object, we
-        // don't have a difficulty object yet and just skip processing.
-        if self.idx >= 2 {
-            loop {
-                let curr = self.diff_objects_iter.next()?;
-                let borrowed = curr.get();
-
-                self.skills.rhythm.process(&borrowed, &self.diff_objects);
-                self.skills.reading.process(&borrowed, &self.diff_objects);
-                self.skills.color.process(&borrowed, &self.diff_objects);
-                self.skills.stamina.process(&borrowed, &self.diff_objects);
-                self.skills
-                    .single_color_stamina
-                    .process(&borrowed, &self.diff_objects);
-
-                if borrowed.base_hit_type.is_hit() {
-                    self.attrs.max_combo += 1;
-
-                    break;
-                }
-            }
-        } else if self.diff_objects.is_empty() {
-            return None;
-        } else {
-            match self.first_combos {
-                FirstTwoCombos::OnlyFirst => self.attrs.max_combo = 1,
-                FirstTwoCombos::OnlySecond if self.idx == 1 => self.attrs.max_combo = 1,
-                FirstTwoCombos::Both if self.idx == 0 => self.attrs.max_combo = 1,
-                FirstTwoCombos::Both if self.idx == 1 => self.attrs.max_combo = 2,
-                _ => {}
-            }
-        }
-
-        self.idx += 1;
+        self.process_next()?;
 
         let mut attrs = self.attrs.clone();
         let is_relax = self.difficulty.get_mods().rx();
@@ -209,65 +201,10 @@ impl Iterator for TaikoGradualDifficulty {
     }
 
     fn nth(&mut self, n: usize) -> Option<Self::Item> {
-        let mut take = cmp::min(n, self.len().saturating_sub(1));
+        let skip = cmp::min(n, self.len().saturating_sub(1));
 
-        // The first two notes have no difficulty object but might add to combo
-        match (take, self.idx) {
-            (_, 2..) | (0, _) => {}
-            (1, 0) => {
-                take -= 1;
-                self.idx += 1;
-
-                match self.first_combos {
-                    FirstTwoCombos::None => {}
-                    FirstTwoCombos::OnlyFirst => self.attrs.max_combo = 1,
-                    FirstTwoCombos::OnlySecond => {}
-                    FirstTwoCombos::Both => self.attrs.max_combo = 1,
-                }
-            }
-            (_, 0) => {
-                take -= 2;
-                self.idx += 2;
-
-                match self.first_combos {
-                    FirstTwoCombos::None => {}
-                    FirstTwoCombos::OnlyFirst => self.attrs.max_combo = 1,
-                    FirstTwoCombos::OnlySecond => self.attrs.max_combo = 1,
-                    FirstTwoCombos::Both => self.attrs.max_combo = 2,
-                }
-            }
-            (_, 1) => {
-                take -= 1;
-                self.idx += 1;
-
-                match self.first_combos {
-                    FirstTwoCombos::None => {}
-                    FirstTwoCombos::OnlyFirst => self.attrs.max_combo = 1,
-                    FirstTwoCombos::OnlySecond => self.attrs.max_combo = 1,
-                    FirstTwoCombos::Both => self.attrs.max_combo = 2,
-                }
-            }
-        }
-
-        for _ in 0..take {
-            loop {
-                let curr = self.diff_objects_iter.next()?;
-                let borrowed = curr.get();
-                self.skills.rhythm.process(&borrowed, &self.diff_objects);
-                self.skills.reading.process(&borrowed, &self.diff_objects);
-                self.skills.color.process(&borrowed, &self.diff_objects);
-                self.skills.stamina.process(&borrowed, &self.diff_objects);
-                self.skills
-                    .single_color_stamina
-                    .process(&borrowed, &self.diff_objects);
-
-                if borrowed.base_hit_type.is_hit() {
-                    self.attrs.max_combo += 1;
-                    self.idx += 1;
-
-                    break;
-                }
-            }
+        for _ in 0..skip {
+            self.process_next()?;
         }
 
         self.next()
@@ -291,6 +228,45 @@ pub(super) mod tests {
         let map = Beatmap::from_bytes(&[]).unwrap();
         let mut gradual = TaikoGradualDifficulty::new(Difficulty::new(), &map).unwrap();
         assert!(gradual.next().is_none());
+    }
+
+    #[test]
+    fn leading_non_hits() {
+        // drumroll, hit, hit, hit
+        let content = "osu file format v14
+
+[General]
+Mode: 1
+
+[TimingPoints]
+0,500,4,1,0,100,1,0
+
+[HitObjects]
+0,0,1000,2,0,L|100:0,1,100
+0,0,2000,1,0
+0,0,2500,1,8
+0,0,3000,1,0
+";
+
+        let map = Beatmap::from_bytes(content.as_bytes()).unwrap();
+        let difficulty = Difficulty::new();
+        let gradual = TaikoGradualDifficulty::new(difficulty.clone(), &map).unwrap();
+        assert_eq!(gradual.len(), 3);
+
+        let attrs: Vec<_> = gradual.collect();
+        assert_eq!(attrs.len(), 3);
+
+        for (i, attrs) in (1..).zip(attrs) {
+            assert_eq!(attrs.max_combo, i);
+
+            let expected = difficulty
+                .clone()
+                .passed_objects(i)
+                .calculate_for_mode::<Taiko>(&map)
+                .unwrap();
+
+            assert_eq_attrs(&attrs, &expected);
+        }
     }
 
     #[test]

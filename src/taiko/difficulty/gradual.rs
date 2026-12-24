@@ -231,6 +231,24 @@ pub(super) mod tests {
     }
 
     #[test]
+    fn no_objects() {
+        let map = Beatmap::from_path("./resources/1028484.osu").unwrap();
+
+        let attrs = Difficulty::new()
+            .passed_objects(0)
+            .calculate_for_mode::<Taiko>(&map)
+            .unwrap();
+
+        let expected = TaikoDifficultyAttributes {
+            great_hit_window: attrs.great_hit_window,
+            ok_hit_window: attrs.ok_hit_window,
+            ..Default::default()
+        };
+
+        assert_eq!(attrs, expected);
+    }
+
+    #[test]
     fn leading_non_hits() {
         // drumroll, hit, hit, hit
         let content = "osu file format v14

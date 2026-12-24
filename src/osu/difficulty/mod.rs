@@ -176,7 +176,7 @@ impl DifficultyValues {
             great_hit_window,
             time_preempt,
             clock_rate,
-            take_hit_objects,
+            map.hit_objects.len(),
         );
 
         for hit_object in diff_objects.iter().take(take_diff_objects) {
